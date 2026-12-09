@@ -1,35 +1,54 @@
 // แท็บ "ตั้งค่า": ชื่อ, รูปโปรไฟล์, การเชื่อมต่อ, สำรอง/ล้างข้อมูล
 import { store } from '../data/store.js';
 import { buildSeed } from '../data/seed.js';
-import { esc, icon, avatar, toast, imageUrlProblem, IMAGE_HINT } from '../ui.js';
+import { rerender } from '../core.js';
+import { esc, icon, avatar, toast } from '../ui.js';
+import { squareJpeg } from '../image.js';
 import * as D from '../domain.js';
+
+// uploading = id ของคนที่กำลังอัปโหลดรูป
+const st = { uploading: null };
+
+export function enter() {
+  st.uploading = null;
+}
+
+function profileBlock(p) {
+  const busy = st.uploading === p.id;
+  const inputId = `avatar-${esc(p.id)}`;
+  return `<div class="profile-block">
+    <label class="avatar-edit ${busy ? 'busy' : ''}" for="${inputId}" aria-label="เปลี่ยนรูปของ${esc(p.name)}">
+      ${avatar(p, 'xl')}
+      <span class="avatar-cam" aria-hidden="true">${icon('camera', 16)}</span>
+    </label>
+    <input id="${inputId}" type="file" accept="image/*" class="sr-only" data-change="avatarFile" data-id="${esc(p.id)}" ${busy ? 'disabled' : ''}>
+    <div class="stack-8 grow">
+      <label class="field"><span class="label">ชื่อ</span>
+        <input class="input" data-change="name" data-id="${esc(p.id)}" value="${esc(p.name)}" maxlength="20" enterkeyhint="done"></label>
+      <div class="row wrap">
+        ${busy
+          ? '<span class="muted" role="status">กำลังอัปโหลดรูป…</span>'
+          : `<label class="btn-sm file-btn" for="${inputId}">${icon('camera', 16)}${p.avatar_url ? 'เปลี่ยนรูป' : 'ใส่รูป'}</label>
+             ${p.avatar_url ? `<button type="button" class="btn-sm" data-act="removeAvatar" data-id="${esc(p.id)}">เอารูปออก</button>` : ''}`}
+      </div>
+    </div>
+  </div>`;
+}
 
 export function render() {
   const people = D.profiles();
   const days = store.all('sessions').filter((s) => D.resultsOfSession(s.id).length).length;
   const where = store.isRemote
-    ? 'เชื่อมกับ Supabase แล้ว คุณกับแฟนเห็นข้อมูลชุดเดียวกันทุกเครื่องที่ใส่รหัสแล้ว'
-    : 'ยังไม่ได้เชื่อม Supabase ข้อมูลเก็บอยู่ในเบราว์เซอร์ของเครื่องนี้เท่านั้น (ตั้งค่าได้ใน js/config.js)';
+    ? `เชื่อมกับ${store.backend === 'api' ? 'เซิร์ฟเวอร์ของเรา' : ' Supabase'}แล้ว คุณกับแฟนเห็นข้อมูลชุดเดียวกันทุกเครื่องที่ใส่รหัสแล้ว`
+    : 'ยังไม่ได้เชื่อมเซิร์ฟเวอร์ ข้อมูลเก็บอยู่ในเบราว์เซอร์ของเครื่องนี้เท่านั้น (ตั้งค่าได้ใน js/config.js)';
 
   return `
     <header class="page-head"><h1>ตั้งค่า</h1></header>
 
     <section class="card">
       <h3 class="label">คุณกับแฟน</h3>
-      ${people
-        .map(
-          (p) => `<div class="profile-block">
-            ${avatar(p, 'lg')}
-            <div class="stack-8 grow">
-              <label class="field"><span class="label">ชื่อ</span>
-                <input class="input" data-change="name" data-id="${p.id}" value="${esc(p.name)}" maxlength="20"></label>
-              <label class="field"><span class="label">รูปโปรไฟล์ (ลิงก์รูป ไม่ใส่ก็ได้)</span>
-                <input class="input" type="url" inputmode="url" data-change="avatar" data-id="${p.id}" value="${esc(p.avatar_url || '')}" placeholder="https://..."></label>
-            </div>
-          </div>`,
-        )
-        .join('')}
-      <p class="muted">${IMAGE_HINT} ถ้าไม่ใส่ หรือรูปโหลดไม่ขึ้น จะแสดงตัวอักษรแรกของชื่อแทน</p>
+      ${people.map(profileBlock).join('')}
+      <p class="muted">แตะรูปเพื่อเลือกจากอัลบั้มหรือถ่ายใหม่ แอพจะย่อรูปให้เล็กก่อนส่ง ถ้าไม่ใส่รูปจะแสดงตัวอักษรแรกของชื่อแทน</p>
     </section>
 
     <section class="card">
@@ -58,11 +77,20 @@ export const changes = {
     await store.update('profiles', d.id, { name });
     toast('บันทึกชื่อแล้ว');
   },
-  async avatar(value, d) {
-    const problem = imageUrlProblem(value);
-    if (problem) return toast(problem);
-    await store.update('profiles', d.id, { avatar_url: value.trim() });
-    toast(value.trim() ? 'บันทึกรูปแล้ว' : 'เอารูปออกแล้ว');
+  async avatarFile(_, d, el) {
+    const file = el.files?.[0];
+    el.value = '';
+    if (!file || st.uploading) return;
+    st.uploading = d.id;
+    rerender();
+    try {
+      const blob = await squareJpeg(file);
+      await store.setAvatar(d.id, blob);
+      toast('เปลี่ยนรูปแล้ว');
+    } finally {
+      st.uploading = null;
+      rerender();
+    }
   },
   async import(_, d, el) {
     const file = el.files?.[0];
@@ -81,6 +109,11 @@ export const changes = {
 };
 
 export const actions = {
+  async removeAvatar(d) {
+    if (!confirm('เอารูปโปรไฟล์ออก?')) return;
+    await store.clearAvatar(d.id);
+    toast('เอารูปออกแล้ว');
+  },
   export() {
     const blob = new Blob([JSON.stringify(store.exportAll(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');

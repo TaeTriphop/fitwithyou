@@ -620,3 +620,142 @@ a.card.is-btn { text-decoration: none; }
 .legend { font-size: 12px; color: var(--muted); gap: 12px; }
 .pt { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); display: inline-block; }
 .pt.full { background: var(--muted); }
+
+/* ---------- v4: ใช้นิ้วโป้งง่าย + บันทึกเร็วในยิม ---------- */
+/* เป้าแตะขั้นต่ำ ~44–48px */
+.btn-sm { min-height: 40px; }
+.chip { min-height: 40px; }
+.btn-link { min-height: 44px; }
+.icon-btn { width: 48px; height: 48px; }
+.sheet { max-height: 92vh; max-height: 92dvh; }
+.btn:active, .btn-ghost:active, .quick:active, .btn-quick-all:active, .chip-sug:active, .wt > button:active, .sets-pick button:active { transform: scale(0.97); }
+
+/* ปุ่มล่างของแผ่น: สูง กดง่าย ปุ่มหลักอยู่ขวา (ใกล้นิ้วโป้งมือขวา) */
+.sheet-foot { padding: 10px 16px 12px; }
+.sheet-foot .btn, .sheet-foot .btn-ghost { min-height: 54px; }
+.sheet-foot .btn { min-width: 0; overflow: hidden; }
+.sheet-foot .btn-ghost { flex-shrink: 0; }
+
+/* การ์ดท่าในหน้าวันนี้ */
+.ex-card .ex-head {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 48px;
+  padding: 0; border: 0; background: none; color: inherit; text-align: left;
+}
+.ex-card .ex-head > .ic { color: var(--muted); }
+.ex-card.is-done { background: transparent; border: 1px solid var(--line); }
+.person-rows { display: flex; flex-direction: column; gap: 2px; }
+.ex-card .person-row { min-height: 48px; }
+.quick {
+  min-height: 44px; min-width: 84px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-2);
+  background: var(--surface-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  font-size: 15px; font-weight: 700;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.quick.on.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+.quick.on.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
+.btn-quick-all {
+  min-height: 48px; width: 100%;
+  border: 0; border-radius: var(--r-sm);
+  background: var(--accent-soft); color: var(--accent-ink);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 15px; font-weight: 700;
+}
+.today-sum { gap: 8px; }
+.today-sum strong { font-size: 22px; }
+.progress { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--ok); border-radius: 4px; transition: width 0.3s; }
+
+/* น้ำหนัก: ปุ่ม −/+ ใหญ่ กลางพิมพ์ได้เลย */
+.wt { display: grid; grid-template-columns: 68px minmax(0, 1fr) 68px; gap: 6px; }
+.wt > button {
+  height: 56px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  font-size: 17px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+}
+.wt-val {
+  height: 56px;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  border: 1.5px solid var(--line-2); border-radius: var(--r-sm);
+  background: var(--surface);
+  padding: 0 10px;
+  cursor: text;
+}
+.wt-val:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wt-val input {
+  width: 100%; min-width: 0;
+  border: 0; outline: 0; background: transparent;
+  text-align: right;
+  font-size: 24px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+}
+.wt-val span { color: var(--muted); font-size: 15px; font-weight: 600; flex: 1; }
+.chip-sug {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 14px; font-weight: 600;
+  white-space: nowrap;
+}
+.chip-sug.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+.chip-sug.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
+.sets-pick button { min-height: 54px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+
+/* โน้ต: ย่อไว้ ให้เห็นข้อความโน้ตเดิมเลยโดยไม่ต้องเปิด */
+details.note summary {
+  list-style: none;
+  display: flex; align-items: center; gap: 6px;
+  min-height: 40px;
+  color: var(--muted); font-size: 14px;
+  cursor: pointer;
+}
+details.note summary::-webkit-details-marker { display: none; }
+details.note[open] summary { margin-bottom: 6px; }
+
+/* ปุ่ม "เริ่มเล่นวันนี้" ลอยเหนือแถบเมนูล่างเสมอ ไม่ต้องเลื่อนหา */
+.cta-dock {
+  position: sticky;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex; flex-direction: column;
+}
+.cta-dock .btn { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+
+/* รูปโปรไฟล์: แตะรูปเพื่อเปลี่ยน */
+.avatar.xl { width: 72px; height: 72px; font-size: 28px; border-width: 0; }
+.profile-block { align-items: center; }
+.avatar-edit { position: relative; flex-shrink: 0; cursor: pointer; border-radius: 50%; }
+.avatar-edit.busy { opacity: 0.5; pointer-events: none; }
+.avatar-cam {
+  position: absolute; right: -2px; bottom: -2px;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--ink); color: var(--ink-inv);
+  border: 2px solid var(--surface);
+  display: flex; align-items: center; justify-content: center;
+}
+
+@media (max-width: 360px) {
+  .wt { grid-template-columns: 58px minmax(0, 1fr) 58px; }
+  .quick { min-width: 72px; padding: 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress span { transition: none; }
+}
+.sug-hint { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; }
+.sug-hint.ok { color: var(--ok); }
+.sug-hint.warn { color: var(--warn); }
+/* มีปุ่มลอยเหนือแถบเมนู: ยก toast ขึ้นไม่ให้ทับปุ่ม */
+body:has(.cta-dock) .toast { bottom: calc(150px + env(safe-area-inset-bottom)); }

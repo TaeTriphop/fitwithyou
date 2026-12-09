@@ -1,4 +1,5 @@
 // ตัวช่วยสร้าง HTML ที่ใช้ซ้ำหลายหน้า
+import { API_BASE_URL } from './config.js';
 
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -25,6 +26,7 @@ const ICONS = {
   download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   del: '<path d="M21 5H9l-6 7 6 7h12z"/><path d="M13 9l5 6M18 9l-5 6"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   warn: '<path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
 };
 
@@ -41,9 +43,24 @@ function img(url, onerror) {
   return `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="${onerror}">`;
 }
 
+// ที่อยู่รูป: รูปที่อัปโหลดเก็บเป็น path บนเซิร์ฟเวอร์ (/uploads/...) ต้องต่อหน้าด้วยที่อยู่ API
+// ลิงก์เต็ม (https://...) และ data URL ใช้ได้ตามเดิม
+export function mediaUrl(url) {
+  const u = url || '';
+  if (u.startsWith('/uploads/') && API_BASE_URL) return API_BASE_URL.replace(/\/+$/, '') + u;
+  return u;
+}
+
 export function avatar(p, cls = '') {
   const first = Array.from(p.name || '?')[0];
-  return `<span class="avatar ${cls}" style="--pc:${esc(p.color)}" title="${esc(p.name)}">${esc(first)}${p.avatar_url ? img(p.avatar_url, 'this.remove()') : ''}</span>`;
+  return `<span class="avatar ${cls}" style="--pc:${esc(p.color)}" title="${esc(p.name)}">${esc(first)}${p.avatar_url ? img(mediaUrl(p.avatar_url), 'this.remove()') : ''}</span>`;
+}
+
+// สั่นเบา ๆ ตอนบันทึกสำเร็จ (Android; iOS ไม่สั่นแต่ไม่พัง)
+export function buzz() {
+  try {
+    navigator.vibrate?.(12);
+  } catch {}
 }
 
 export function thumb(ex, cls = '') {

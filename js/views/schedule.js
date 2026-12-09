@@ -63,8 +63,8 @@ export function render() {
     </div>
     ${rows || '<p class="muted">ยังไม่มีท่าในวันนี้</p>'}
     <a class="btn-dashed" href="#/library/day/${st.sel}">${icon('plus', 18)}เพิ่มท่าวัน${D.DAY_FULL[st.sel]}</a>
-    ${cta}
     <p class="muted center-text">แผนนี้ใช้ซ้ำทุกสัปดาห์</p>
+    ${cta ? `<div class="cta-dock">${cta}</div>` : ''}
     ${renderSheet()}
   `;
 }
@@ -96,7 +96,7 @@ function renderSheet() {
       return `<div class="target-block">
         <div class="row">${avatar(p, 'sm')}<strong>${esc(p.name)}</strong></div>
         <div class="target-grid">
-          ${D.isWeighted(ex) ? `<div class="field"><span class="label">น้ำหนัก (kg)</span>${stepper({ value: D.fmtNum(t.weight), dec: a('weight', -2.5), inc: a('weight', 2.5), label: `น้ำหนัก ${p.name}` })}</div>` : ''}
+          ${D.isWeighted(ex) ? `<div class="field"><span class="label">น้ำหนัก (kg)</span>${stepper({ value: D.fmtNum(t.weight), dec: a('weight', -D.weightStep(ex)), inc: a('weight', D.weightStep(ex)), label: `น้ำหนัก ${p.name}` })}</div>` : ''}
           <div class="field"><span class="label">กี่เซ็ท</span>${stepper({ value: t.sets, dec: a('sets', -1), inc: a('sets', 1), label: `จำนวนเซ็ท ${p.name}` })}</div>
           <div class="field"><span class="label">${u}ต่อเซ็ท</span>${stepper({ value: t.reps, dec: a('reps', -step), inc: a('reps', step), label: `${u}ต่อเซ็ท ${p.name}` })}</div>
         </div>

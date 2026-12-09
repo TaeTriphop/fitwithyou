@@ -1,6 +1,6 @@
 // ชั้นข้อมูลกลาง: หน้าจอทุกหน้าอ่าน/เขียนข้อมูลผ่านไฟล์นี้เท่านั้น
-// ถ้าตั้งค่า Supabase ไว้ใน js/config.js จะใช้ Supabase ไม่อย่างนั้นใช้ localStorage
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
+// เลือกที่เก็บข้อมูลตาม js/config.js: API ของเราเอง (API_BASE_URL) > Supabase > localStorage
+import { API_BASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
 import { createLocalAdapter } from './adapter-local.js';
 
 // ลำดับนี้สำคัญ: ตารางที่ถูกอ้างอิงต้องมาก่อน
@@ -32,9 +32,14 @@ function codeError(code, message) {
 
 async function getAdapter() {
   if (adapter) return adapter;
-  if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+  if (API_BASE_URL || (SUPABASE_URL && SUPABASE_ANON_KEY)) {
     const pin = pinStore.get();
     if (!pin) throw codeError('PIN_REQUIRED', 'ต้องใส่รหัสก่อน');
+    if (API_BASE_URL) {
+      const { createApiAdapter } = await import('./adapter-api.js');
+      adapter = createApiAdapter({ url: API_BASE_URL, pin });
+      return adapter;
+    }
     const { createSupabaseAdapter } = await import('./adapter-supabase.js');
     adapter = createSupabaseAdapter({ url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, pin });
   } else {
@@ -43,13 +48,24 @@ async function getAdapter() {
   return adapter;
 }
 
+function blobToDataURL(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error('อ่านรูปไม่ได้'));
+    r.readAsDataURL(blob);
+  });
+}
+
 function emit() {
   listeners.forEach((fn) => fn());
 }
 
 async function loadAll() {
   const next = {};
-  for (const t of TABLES) next[t] = (await adapter.select(t)) || [];
+  // adapter ที่โหลดทุกตารางได้ในคำขอเดียว (API) ใช้ทางนั้น ไม่อย่างนั้นโหลดทีละตาราง
+  const all = adapter.selectAll ? await adapter.selectAll() : null;
+  for (const t of TABLES) next[t] = (all ? all[t] : await adapter.select(t)) || [];
   Object.assign(cache, next);
 }
 
@@ -68,10 +84,13 @@ async function guard(promise) {
 
 export const store = {
   get isRemote() {
-    return adapter?.name === 'supabase';
+    return !!adapter && adapter.name !== 'local';
+  },
+  get backend() {
+    return adapter?.name || null;
   },
   get configured() {
-    return !!(SUPABASE_URL && SUPABASE_ANON_KEY);
+    return !!(API_BASE_URL || (SUPABASE_URL && SUPABASE_ANON_KEY));
   },
 
   lock() {
@@ -79,13 +98,13 @@ export const store = {
     adapter = null;
   },
 
-  // เปิดข้อมูล: ถ้ารหัสผิด Supabase จะไม่ส่งข้อมูลคนกลับมาเลย (ตารางคนมี 2 แถวเสมอ)
+  // เปิดข้อมูล: รหัสผิด Supabase จะไม่ส่งข้อมูลคนกลับมาเลย (ตารางคนมี 2 แถวเสมอ) ส่วน API ตอบ 401 (PIN_INVALID)
   async init(buildSeed) {
     adapter = null;
     await getAdapter();
     await loadAll();
     if (!cache.profiles.length) {
-      if (adapter.name === 'supabase') throw codeError('PIN_INVALID', 'รหัสไม่ถูกต้อง');
+      if (adapter.name !== 'local') throw codeError('PIN_INVALID', 'รหัสไม่ถูกต้อง');
       await adapter.insert('profiles', buildSeed().profiles);
       await loadAll();
     }
@@ -138,6 +157,26 @@ export const store = {
     cache[table] = cache[table].filter((r) => !set.has(r.id));
     emit();
     await guard(adapter.remove(table, ids));
+  },
+
+  // รูปโปรไฟล์: API เก็บเป็นไฟล์บนเซิร์ฟเวอร์ ส่วน Supabase/เครื่องนี้ เก็บรูปที่ย่อแล้วเป็น data URL ในช่อง avatar_url
+  // ไม่ได้อัปเดตหน้าจอก่อนเหมือนการเขียนอื่น เพราะต้องรอที่อยู่รูปจากเซิร์ฟเวอร์ (error จะโยนให้หน้าจอแจ้งเอง)
+  async setAvatar(id, blob) {
+    let url;
+    if (adapter.uploadAvatar) url = (await adapter.uploadAvatar(id, blob)).avatar_url;
+    else {
+      url = await blobToDataURL(blob);
+      await adapter.update('profiles', id, { avatar_url: url });
+    }
+    cache.profiles = cache.profiles.map((p) => (p.id === id ? { ...p, avatar_url: url } : p));
+    emit();
+  },
+
+  async clearAvatar(id) {
+    if (adapter.removeAvatar) await adapter.removeAvatar(id);
+    else await adapter.update('profiles', id, { avatar_url: '' });
+    cache.profiles = cache.profiles.map((p) => (p.id === id ? { ...p, avatar_url: '' } : p));
+    emit();
   },
 
   exportAll() {

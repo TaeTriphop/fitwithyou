@@ -63,7 +63,7 @@ async function submit() {
     }
     st.message = '';
   } catch (e) {
-    st.message = 'เชื่อมต่อไม่ได้ ลองเช็กอินเทอร์เน็ตแล้วใส่ใหม่';
+    st.message = e?.code === 'PIN_LOCKED' ? e.message : 'เชื่อมต่อไม่ได้ ลองเช็กอินเทอร์เน็ตแล้วใส่ใหม่';
     console.error(e);
   }
   pinStore.clear();

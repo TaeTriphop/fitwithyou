@@ -48,6 +48,13 @@ export const exerciseById = (id) => store.all('exercises').find((e) => e.id === 
 export const isWeighted = (ex) => ex.kind === 'weight';
 export const unitOf = (ex) => (ex.kind === 'time' ? ex.unit || 'วิ' : 'ครั้ง');
 export const amountStep = (ex) => (ex.kind === 'time' ? (ex.unit === 'นาที' ? 1 : 5) : 1);
+// ขยับน้ำหนักทีละเท่าไร เดาจากอุปกรณ์/ชื่อท่า: ดัมเบล 1 kg, เครื่อง/เคเบิล 5 kg, ที่เหลือ (บาร์, แผ่นน้ำหนัก) 2.5 kg
+export function weightStep(ex) {
+  const s = `${ex?.equipment || ''} ${ex?.name || ''}`.toLowerCase();
+  if (/ดัมเบล|ดัมเบลล์|dumbbell|เคตเทิล|kettlebell/.test(s)) return 1;
+  if (/เครื่อง|machine|เคเบิล|cable|สลิง|รอก|pulldown|press machine/.test(s)) return 5;
+  return 2.5;
+}
 
 // ---------- เป้าหมายรายคน (ใช้กับท่านั้นทุกวัน) ----------
 export function defaultTarget(ex) {
@@ -171,8 +178,9 @@ export function suggest(ex, h) {
   if (!isWeighted(ex) || h.length < 2) return null;
   const [a, b] = h.slice(-2);
   if (a.weight !== b.weight) return null;
-  if (isComplete(a) && isComplete(b)) return { text: `ครบ 2 ครั้งติดแล้ว ลองเพิ่มเป็น ${fmtNum(b.weight + 2.5)} kg`, weight: b.weight + 2.5 };
-  if (!isComplete(a) && !isComplete(b) && b.weight >= 2.5) return { text: `ไม่ครบ 2 ครั้งติด ลองลดเป็น ${fmtNum(b.weight - 2.5)} kg`, weight: b.weight - 2.5 };
+  const step = weightStep(ex);
+  if (isComplete(a) && isComplete(b)) return { text: `ครบ 2 ครั้งติดแล้ว ลองเพิ่มเป็น ${fmtNum(b.weight + step)} kg`, weight: b.weight + step, dir: 'up' };
+  if (!isComplete(a) && !isComplete(b) && b.weight >= step) return { text: `ไม่ครบ 2 ครั้งติด ลองลดเป็น ${fmtNum(b.weight - step)} kg`, weight: b.weight - step, dir: 'down' };
   return null;
 }
 

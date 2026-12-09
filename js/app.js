@@ -2,6 +2,7 @@ import { store, pinStore } from './data/store.js';
 import { buildSeed } from './data/seed.js';
 import { setRenderer } from './core.js';
 import { esc, toast } from './ui.js';
+import { todayISO } from './domain.js';
 import * as scheduleView from './views/schedule.js';
 import * as workoutView from './views/workout.js';
 import * as overviewView from './views/overview.js';
@@ -53,6 +54,8 @@ function render() {
 }
 
 function route() {
+  // ทางลัด: #/today เปิดหน้าบันทึกของวันนี้ทันที (กดค้างไอคอนแอพ > "เล่นวันนี้")
+  if (location.hash === '#/today') return location.replace(`#/workout/${todayISO()}`);
   const next = resolve();
   const changed = !current || current.hash !== next.hash;
   current = next;

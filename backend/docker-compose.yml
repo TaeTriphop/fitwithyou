@@ -1,0 +1,69 @@
+# วิธีใช้ (ในโฟลเดอร์ backend/):
+#   cp .env.example .env   แล้วแก้ค่า
+#   mkdir -p uploads/avatars && sudo chown -R 10001:10001 uploads   # ครั้งแรกครั้งเดียว (container รันเป็น uid 10001)
+#
+#   แบบ HTTPS ด้วยโดเมน (ใช้จริงกับ GitHub Pages): ตั้ง API_DOMAIN แล้ว
+#     docker compose --profile caddy up -d --build
+#   แบบเรียกตรงด้วย IP:พอร์ต (http ใช้ทดสอบ / หน้าเว็บที่เป็น http เท่านั้น): ตั้ง API_BIND=0.0.0.0 แล้ว
+#     docker compose up -d --build          -> http://<IP ของ VPS>:8787
+#   มี nginx อยู่แล้ว: ปล่อย API_BIND=127.0.0.1 แล้วให้ nginx ส่งต่อไป 127.0.0.1:8787
+#   ทดสอบในเครื่อง (มี Postgres ให้ด้วย): docker compose --profile localdb up -d --build
+
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # เชื่อ X-Forwarded-For จาก proxy ใน network ของ docker เพื่อให้ตัวกันเดารหัสเห็นไอพีจริง
+      FORWARDED_ALLOW_IPS: "*"
+    ports:
+      # API_BIND=127.0.0.1 (ค่าเริ่มต้น) = เข้าได้เฉพาะจากในเครื่อง VPS ผ่าน Caddy/nginx
+      # API_BIND=0.0.0.0 = เปิดให้เรียกตรงด้วย http://<IP>:<API_PORT> (อย่าลืมเปิด firewall พอร์ตนี้)
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8787}:8000"
+    volumes:
+      # รูปโปรไฟล์เก็บบนเครื่อง VPS: build/อัปเดต container ใหม่แล้วรูปไม่หาย
+      - ./uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false   # มีผลเฉพาะตอนใช้ --profile localdb
+    extra_hosts:
+      # ให้ container เรียก Postgres ที่ติดตั้งบนเครื่อง VPS ได้ผ่านชื่อ host.docker.internal
+      - "host.docker.internal:host-gateway"
+    mem_limit: 256m
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    depends_on: [api]
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  db:
+    image: postgres:16-alpine
+    profiles: ["localdb"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fitwithyou
+      POSTGRES_PASSWORD: fitwithyou
+      POSTGRES_DB: fitwithyou
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fitwithyou"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  caddy_data:
+  caddy_config:
+  db_data:
