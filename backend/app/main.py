@@ -1,4 +1,4 @@
-"""FitWithYou API: แทน Supabase ด้วย FastAPI + PostgreSQL ของเราเอง
+"""FitWithYou API: FastAPI + PostgreSQL ของเราเอง
 
 รูปแบบ endpoint ตรงกับ adapter ฝั่งหน้าเว็บ (select / insert / update / remove / replaceAll)
 ทุกคำขอใต้ /api ต้องส่ง header x-app-pin (ตรวจใน middleware guard_api) ให้ตรงกับ APP_PIN ใน .env
@@ -34,7 +34,8 @@ log = logging.getLogger("fitwithyou")
 # ---------- ตั้งค่าจาก .env ----------
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 APP_PIN = os.environ.get("APP_PIN", "")
-ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+# เบราว์เซอร์ส่ง Origin แบบไม่มี / ท้าย จึงตัดออกให้ เผื่อใส่ติดมาใน .env
+ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
 MAX_PIN_FAILS = int(os.environ.get("MAX_PIN_FAILS", "10"))  # ใส่รหัสผิดได้กี่ครั้ง
 PIN_WINDOW = int(os.environ.get("PIN_WINDOW_SECONDS", "900"))  # ภายในกี่วินาที ก่อนถูกพักไว้
 UPLOAD_DIR = Path(os.environ.get("UPLOAD_DIR", "/app/uploads"))

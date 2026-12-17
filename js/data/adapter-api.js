@@ -1,4 +1,4 @@
-// เรียก API ของเราเอง (backend/ FastAPI + PostgreSQL บน VPS) แทน Supabase
+// เรียก API ของเราเอง (backend/ FastAPI + PostgreSQL บน VPS)
 // มีเมธอดชุดเดียวกับ adapter อื่น: select, insert, update, remove, replaceAll
 // และมีเพิ่ม: selectAll (โหลดทุกตารางในคำขอเดียว), uploadAvatar / removeAvatar (รูปโปรไฟล์)
 const TIMEOUT_MS = 15000;

@@ -1,4 +1,4 @@
-// เก็บข้อมูลใน localStorage ของเบราว์เซอร์ (ใช้ตอนยังไม่ได้ตั้งค่า Supabase)
+// เก็บข้อมูลใน localStorage ของเบราว์เซอร์ (ใช้ตอนยังไม่ได้ตั้งค่า API_BASE_URL)
 // adapter ทุกตัวมีเมธอดชุดเดียวกัน: select, insert, update, remove, replaceAll
 const KEY = 'fitwithyou:v2';
 

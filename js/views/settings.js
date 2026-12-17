@@ -39,7 +39,7 @@ export function render() {
   const people = D.profiles();
   const days = store.all('sessions').filter((s) => D.resultsOfSession(s.id).length).length;
   const where = store.isRemote
-    ? `เชื่อมกับ${store.backend === 'api' ? 'เซิร์ฟเวอร์ของเรา' : ' Supabase'}แล้ว คุณกับแฟนเห็นข้อมูลชุดเดียวกันทุกเครื่องที่ใส่รหัสแล้ว`
+    ? 'เชื่อมกับเซิร์ฟเวอร์ของเราแล้ว คุณกับแฟนเห็นข้อมูลชุดเดียวกันทุกเครื่องที่ใส่รหัสแล้ว'
     : 'ยังไม่ได้เชื่อมเซิร์ฟเวอร์ ข้อมูลเก็บอยู่ในเบราว์เซอร์ของเครื่องนี้เท่านั้น (ตั้งค่าได้ใน js/config.js)';
 
   return `

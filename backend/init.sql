@@ -1,5 +1,5 @@
 -- FitWithYou: สร้างตารางบน PostgreSQL ของเราเอง (ใช้กับ backend/ FastAPI)
--- โครงสร้างเหมือน supabase/schema.sql แต่ไม่มี RLS: สิทธิ์ตรวจที่ API ด้วย header x-app-pin แทน
+-- ไม่มี RLS: สิทธิ์ตรวจที่ API ด้วย header x-app-pin
 -- รันซ้ำได้ ไม่ลบข้อมูลเดิม (ใช้ create ... if not exists)
 --   psql "$DATABASE_URL" -f backend/init.sql
 

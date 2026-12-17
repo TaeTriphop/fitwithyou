@@ -1,6 +1,6 @@
 // ชั้นข้อมูลกลาง: หน้าจอทุกหน้าอ่าน/เขียนข้อมูลผ่านไฟล์นี้เท่านั้น
-// เลือกที่เก็บข้อมูลตาม js/config.js: API ของเราเอง (API_BASE_URL) > Supabase > localStorage
-import { API_BASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
+// เลือกที่เก็บข้อมูลตาม js/config.js: API ของเราเอง (API_BASE_URL) ถ้าไม่ได้ตั้งใช้ localStorage
+import { API_BASE_URL } from '../config.js';
 import { createLocalAdapter } from './adapter-local.js';
 
 // ลำดับนี้สำคัญ: ตารางที่ถูกอ้างอิงต้องมาก่อน
@@ -32,16 +32,11 @@ function codeError(code, message) {
 
 async function getAdapter() {
   if (adapter) return adapter;
-  if (API_BASE_URL || (SUPABASE_URL && SUPABASE_ANON_KEY)) {
+  if (API_BASE_URL) {
     const pin = pinStore.get();
     if (!pin) throw codeError('PIN_REQUIRED', 'ต้องใส่รหัสก่อน');
-    if (API_BASE_URL) {
-      const { createApiAdapter } = await import('./adapter-api.js');
-      adapter = createApiAdapter({ url: API_BASE_URL, pin });
-      return adapter;
-    }
-    const { createSupabaseAdapter } = await import('./adapter-supabase.js');
-    adapter = createSupabaseAdapter({ url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, pin });
+    const { createApiAdapter } = await import('./adapter-api.js');
+    adapter = createApiAdapter({ url: API_BASE_URL, pin });
   } else {
     adapter = createLocalAdapter();
   }
@@ -90,7 +85,7 @@ export const store = {
     return adapter?.name || null;
   },
   get configured() {
-    return !!(API_BASE_URL || (SUPABASE_URL && SUPABASE_ANON_KEY));
+    return !!API_BASE_URL;
   },
 
   lock() {
@@ -98,7 +93,7 @@ export const store = {
     adapter = null;
   },
 
-  // เปิดข้อมูล: รหัสผิด Supabase จะไม่ส่งข้อมูลคนกลับมาเลย (ตารางคนมี 2 แถวเสมอ) ส่วน API ตอบ 401 (PIN_INVALID)
+  // เปิดข้อมูล: รหัสผิด API ตอบ 401 (PIN_INVALID)
   async init(buildSeed) {
     adapter = null;
     await getAdapter();
@@ -159,7 +154,7 @@ export const store = {
     await guard(adapter.remove(table, ids));
   },
 
-  // รูปโปรไฟล์: API เก็บเป็นไฟล์บนเซิร์ฟเวอร์ ส่วน Supabase/เครื่องนี้ เก็บรูปที่ย่อแล้วเป็น data URL ในช่อง avatar_url
+  // รูปโปรไฟล์: API เก็บเป็นไฟล์บนเซิร์ฟเวอร์ ส่วนเครื่องนี้ (localStorage) เก็บรูปที่ย่อแล้วเป็น data URL ในช่อง avatar_url
   // ไม่ได้อัปเดตหน้าจอก่อนเหมือนการเขียนอื่น เพราะต้องรอที่อยู่รูปจากเซิร์ฟเวอร์ (error จะโยนให้หน้าจอแจ้งเอง)
   async setAvatar(id, blob) {
     let url;
