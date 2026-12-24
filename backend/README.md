@@ -99,10 +99,10 @@ docker compose logs -f api                                 # ดู log
 ```
 
 ### อัปเดตโครงสร้างฐานข้อมูล
-คอลัมน์ `results.set_reps` (จำนวนครั้งจริงรายเซ็ท) ต้องเพิ่มก่อน push หน้าเว็บ แล้วรีสตาร์ท API เพราะ API อ่านรายชื่อคอลัมน์ตอนเริ่ม
-ถ้ายังไม่เพิ่ม แอพใช้ได้ปกติ แต่จำนวนครั้งรายเซ็ทจะไม่ถูกเก็บ รันในโฟลเดอร์ `backend/` (รันซ้ำได้ ไม่กระทบข้อมูลเดิม):
+คอลัมน์ `results.set_reps` (จำนวนครั้งจริงรายเซ็ท) และ `results.distance` (ระยะทางคาร์ดิโอ กม.) ต้องเพิ่มก่อน push หน้าเว็บ แล้วรีสตาร์ท API เพราะ API อ่านรายชื่อคอลัมน์ตอนเริ่ม
+ถ้ายังไม่เพิ่ม แอพใช้ได้ปกติ แต่ค่าของคอลัมน์ที่ขาดจะไม่ถูกเก็บ รันในโฟลเดอร์ `backend/` (รันซ้ำได้ ไม่กระทบข้อมูลเดิม):
 ```bash
-docker compose exec -T api python -c "import os,psycopg; c=psycopg.connect(os.environ['DATABASE_URL']); c.execute('alter table results add column if not exists set_reps jsonb'); c.commit(); print('ok')"
+docker compose exec -T api python -c "import os,psycopg; c=psycopg.connect(os.environ['DATABASE_URL']); c.execute('alter table results add column if not exists set_reps jsonb, add column if not exists distance numeric'); c.commit(); print('ok')"
 docker compose restart api
 ```
 

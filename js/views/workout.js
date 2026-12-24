@@ -6,7 +6,9 @@ import { esc, icon, dot, avatar, thumb, sheet, toast, buzz, clipLinks, refreshBt
 import * as D from '../domain.js';
 
 // open = ท่าที่เปิดบันทึกอยู่ ; panel = 'add' | 'plan' | null
-const st = { date: null, override: null, open: null, panel: null, pickQ: '', pickCat: 'ทั้งหมด' };
+const st = { date: null, override: null, open: null, panel: null, pickQ: '', pickCat: 'ทั้งหมด', km: {} };
+// km = ระยะทางที่พิมพ์ไว้ก่อนกด "เสร็จแล้ว" (ท่า|คน → กม.)
+const kmKey = (exId, pid) => `${exId}|${pid}`;
 
 export function enter(p) {
   st.date = p.date;
@@ -15,6 +17,7 @@ export function enter(p) {
   st.panel = null;
   st.pickQ = '';
   st.pickCat = 'ทั้งหมด';
+  st.km = {};
 }
 
 const items = () => D.workoutItems(st.date, st.override);
@@ -59,6 +62,8 @@ async function saveComplete(exId, pid) {
     target_reps: t.reps,
     set_reps: cardio ? null : Array(t.sets).fill(t.reps),
   };
+  const km = st.km[kmKey(exId, pid)];
+  if (cardio && km) row.distance = km;
   if (r) return store.update('results', r.id, row);
   return store.insert('results', { id: resultId(s.id, exId, pid), session_id: s.id, exercise_id: exId, profile_id: pid, ...row });
 }
@@ -200,6 +205,8 @@ function personBlock(ex, p, session) {
 
   // คาร์ดิโอ: ใส่แค่นาที แล้วกดเสร็จ
   const cardio = D.isCardio(ex);
+  const km = r ? D.distanceOf(r) : st.km[kmKey(ex.id, p.id)] || 0;
+  const run = { target_reps: t.reps, distance: km };
   const minutes = cardio
     ? `<div class="field"><span class="label">กี่นาที (ใช้ค่าล่าสุดให้แล้ว)</span>
       <div class="wt">
@@ -209,6 +216,9 @@ function personBlock(ex, p, session) {
         <button type="button" data-act="min" ${a} data-d="5" aria-label="เพิ่มเวลา ${esc(p.name)} 5 นาที">+5</button>
       </div>
       ${minuteChips(D.CARDIO_MINUTES, t.reps, 'setMin', a)}
+      <label class="km-row"><span class="label">ระยะทาง (ไม่ใส่ก็ได้)</span>
+        <span class="wt-val">${numInput({ value: km ? D.fmtNum(km) : '', change: `data-change="km" ${a}`, label: `ระยะทางของ${p.name} (กม.)`, decimal: true })}<span>กม.</span></span></label>
+      ${km ? `<span class="muted">เร็วเฉลี่ย ${D.speedOf(run)} กม./ชม. · กม.ละ ${D.paceText(run)} นาที</span>` : ''}
       <div class="sets-pick"><button type="button" class="full ${r ? 'on ok' : ''}" data-act="cardioDone" ${a} aria-pressed="${!!r}">${icon('check', 18)}เสร็จแล้ว</button></div>
     </div>`
     : '';
@@ -358,6 +368,22 @@ export const changes = {
     }
     await setMinutes(d.pid, n);
   },
+  // ระยะทาง: ยังไม่กดเสร็จ = จำไว้ก่อน ; กดเสร็จแล้ว = แก้ผลวันนี้ ; ลบจนว่าง = ไม่ระบุ
+  async km(value, d) {
+    const empty = !String(value).trim();
+    const n = empty ? 0 : readNum(value, { min: 0, max: 500, decimal: true });
+    if (n == null) {
+      toast('ใส่เป็นตัวเลข เช่น 5.2');
+      return rerender();
+    }
+    const exId = st.open;
+    st.km[kmKey(exId, d.pid)] = n;
+    const s = D.sessionOf(st.date);
+    const r = s && D.resultOf(s.id, exId, d.pid);
+    // ส่งนาทีไปด้วย: ถ้าฐานข้อมูลยังไม่มีคอลัมน์ distance คำขอจะไม่ว่างเปล่าจน API ตอบ error
+    if (r) await store.update('results', r.id, { distance: n || null, target_reps: r.target_reps });
+    else rerender();
+  },
   // พิมพ์จำนวนที่ทำได้จริงของเซ็ทเดียว (ลบจนว่าง = ล้างเซ็ทนั้น)
   async setNum(value, d) {
     const empty = !String(value).trim();
@@ -400,8 +426,10 @@ export const actions = {
   async cardioDone(d) {
     const s = D.sessionOf(st.date);
     const r = s && D.resultOf(s.id, st.open, d.pid);
-    if (r) await store.remove('results', r.id);
-    else await saveComplete(st.open, d.pid);
+    if (r) {
+      st.km[kmKey(st.open, d.pid)] = D.distanceOf(r); // เผื่อกดยกเลิกพลาด ระยะทางยังอยู่
+      await store.remove('results', r.id);
+    } else await saveComplete(st.open, d.pid);
     buzz();
   },
   // แตะเซ็ทที่ยังไม่บันทึก = ครบตามเป้า

@@ -163,10 +163,24 @@ export const totalReps = (r) => setReps(r).reduce((sum, n) => sum + (n || 0), 0)
 // รู้จำนวนครั้งจริงแน่ ๆ ไหม (ผลเก่าที่เล่นไม่ครบ ไม่รู้ว่าเซ็ทที่ขาดทำได้กี่ครั้ง)
 const knowsReps = (r) => Array.isArray(r.set_reps) || isComplete(r);
 
+// ---------- ระยะทางของคาร์ดิโอ (กม. ไม่ใส่ก็ได้) ----------
+export const distanceOf = (r) => +r.distance || 0;
+export const speedOf = (r) => (distanceOf(r) && r.target_reps ? Math.round((distanceOf(r) / (r.target_reps / 60)) * 10) / 10 : 0); // กม./ชม.
+// เวลาต่อ 1 กม. เช่น "6:30"
+export function paceText(r) {
+  const sec = Math.round((r.target_reps * 60) / distanceOf(r));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+// ครั้งแรกที่ใช้เทียบ: ถ้าครั้งล่าสุดมีระยะทาง ให้เทียบกับครั้งแรกที่มีระยะทางเหมือนกัน (ผลเก่ามีแต่นาที)
+export function baselineOf(h) {
+  const cur = h[h.length - 1];
+  return (distanceOf(cur) && h.slice(0, -1).find(distanceOf)) || h[0];
+}
+
 export function resultText(ex, r) {
   const sets = `${r.sets_done}/${r.target_sets} เซ็ท`;
   // ผลเก่าของคาร์ดิโอที่เคยบันทึกเป็นเซ็ท แสดงตามที่บันทึกไว้จริง
-  if (isCardio(ex)) return r.target_sets > 1 ? `${sets} × ${r.target_reps} ${kindUnit(ex)}` : `${r.target_reps} ${unitOf(ex)}`;
+  if (isCardio(ex)) return r.target_sets > 1 ? `${sets} × ${r.target_reps} ${kindUnit(ex)}` : `${r.target_reps} ${unitOf(ex)}${distanceOf(r) ? ` · ${fmtNum(r.distance)} กม. · ${speedOf(r)} กม./ชม.` : ''}`;
   const kg = isWeighted(ex) ? `${fmtNum(r.weight)} kg · ` : '';
   // ทำได้ไม่ตรงเป้า: บอกจำนวนครั้งจริงของแต่ละเซ็ท
   if (Array.isArray(r.set_reps) && r.set_reps.some((n) => n !== r.target_reps)) {
@@ -232,6 +246,14 @@ export const metricText = (ex, v) => (isWeighted(ex) ? `${fmtNum(v)} kg` : isCar
 export function change(ex, base, cur) {
   const diff = Math.round((metricOf(ex, cur) - metricOf(ex, base)) * 100) / 100;
   const signed = (n, unit) => `${n > 0 ? '+' : '−'}${fmtNum(Math.abs(n))} ${unit}`;
+  if (isCardio(ex) && distanceOf(base) && distanceOf(cur)) {
+    const km = Math.round((distanceOf(cur) - distanceOf(base)) * 100) / 100;
+    if (km > 0) return { kind: 'up', text: `▲ ${signed(km, 'กม.')}` };
+    if (km < 0) return speedOf(cur) > speedOf(base) ? { kind: 'same', text: 'สั้นลง แต่เร็วขึ้น' } : { kind: 'down', text: `▼ ${signed(km, 'กม.')}` };
+    // ระยะเท่ากัน: ใช้เวลาน้อยลง = ดีขึ้น
+    if (diff) return diff < 0 ? { kind: 'up', text: `▲ เร็วขึ้น ${-diff} นาที` } : { kind: 'down', text: `▼ ช้าลง ${diff} นาที` };
+    return { kind: 'same', text: 'เท่าเดิม' };
+  }
   if (isWeighted(ex) && diff > 0) {
     return isComplete(cur) ? { kind: 'up', text: `▲ ${signed(diff, 'kg')}` } : { kind: 'try', text: 'หนักขึ้น แต่ยังไม่ครบ' };
   }
@@ -255,7 +277,7 @@ export function personSummary(pid) {
   for (const ex of store.all('exercises')) {
     const h = progressOf(ex, pid);
     if (h.length < 2) continue;
-    tally[change(ex, h[0], h[h.length - 1]).kind]++;
+    tally[change(ex, baselineOf(h), h[h.length - 1]).kind]++;
     total++;
   }
   return { tally, total };
@@ -267,10 +289,13 @@ export function personalRecords() {
   for (const p of store.all('profiles')) {
     for (const ex of store.all('exercises')) {
       let best = null;
-      for (const e of progressOf(ex, p.id)) {
+      const h = progressOf(ex, p.id);
+      const byKm = isCardio(ex) && h.some(distanceOf); // คาร์ดิโอที่มีระยะทาง ใช้ระยะทางไกลสุดเป็นสถิติ
+      for (const e of h) {
+        if (byKm && !distanceOf(e)) continue;
         if (isWeighted(ex) ? !isComplete(e) : !isCardio(ex) && !knowsReps(e)) continue;
-        const v = metricOf(ex, e);
-        if (best != null && v > best) out.push({ p, ex, date: e.date, value: v });
+        const v = byKm ? distanceOf(e) : metricOf(ex, e);
+        if (best != null && v > best) out.push({ p, ex, date: e.date, text: byKm ? `${fmtNum(v)} กม.` : metricText(ex, v) });
         if (best == null || v > best) best = v;
       }
     }
