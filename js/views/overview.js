@@ -1,11 +1,11 @@
-// แท็บ "ภาพรวม": เห็นว่าคุณกับแฟนพัฒนาขึ้นแค่ไหน (เน้นเทียบกับตอนเริ่ม)
+// แท็บ "ภาพรวม": เห็นว่าคุณกับแฟนพัฒนาขึ้นแค่ไหน (หน้านี้เทียบครั้งแรกกับครั้งล่าสุดเสมอ ส่วนเทียบกับครั้งก่อนดูได้ในหน้ารายท่า)
 import { store } from '../data/store.js';
 import { rerender } from '../core.js';
-import { esc, icon, dot, avatar, thumb } from '../ui.js';
+import { esc, icon, dot, avatar, thumb, refreshBtn } from '../ui.js';
 import * as D from '../domain.js';
 
-const st = { base: 'first', range: 'all' }; // base: first | prev
-const BADGE = { up: 'ok', down: 'warn', same: '' };
+const st = { range: 'all' };
+const BADGE = { up: 'ok', try: 'accent', down: 'warn', same: '' };
 const RANGES = [
   ['1m', '1 เดือน'],
   ['3m', '3 เดือน'],
@@ -20,19 +20,15 @@ function seg(name, options, value) {
 
 // ---------- การ์ดของแต่ละคน ----------
 function personCard(p) {
-  const s = D.personSummary(p.id);
-  const big = s.avg == null ? '—' : `${s.avg > 0 ? '+' : ''}${s.avg}%`;
-  const tone = s.avg == null ? '' : s.avg > 0 ? 'ok' : s.avg < 0 ? 'warn' : '';
-  const label = s.avg == null ? 'เล่นแต่ละท่า 2 ครั้งขึ้นไป จะเห็นตัวเลข' : s.avg >= 0 ? 'แข็งแรงขึ้นตั้งแต่เริ่ม' : 'เทียบกับตอนเริ่ม';
-  const w = (n) => (s.total ? (n / s.total) * 100 : 0);
+  const { tally, total } = D.personSummary(p.id);
+  const rest = [['ยังเล่นไม่ครบ', tally.try], ['เท่าเดิม', tally.same], ['ลดลง', tally.down]].filter(([, n]) => n).map(([l, n]) => `${l} ${n}`).join(' · ');
   return `<section class="person-card">
     <div class="row">${avatar(p, 'sm')}<strong class="grow ellipsis">${esc(p.name)}</strong></div>
-    <strong class="big ${tone}">${big}</strong>
-    <span class="muted">${label}</span>
-    <div class="stackbar" role="img" aria-label="พัฒนา ${s.tally.up} เท่าเดิม ${s.tally.same} ลดลง ${s.tally.down} ท่า">
-      <span class="up" style="width:${w(s.tally.up)}%"></span><span class="same" style="width:${w(s.tally.same)}%"></span><span class="down" style="width:${w(s.tally.down)}%"></span>
-    </div>
-    <span class="muted small">${s.total ? [['พัฒนา', s.tally.up], ['เท่าเดิม', s.tally.same], ['ลดลง', s.tally.down]].filter(([, n]) => n).map(([l, n]) => `${l} ${n}`).join(' · ') + ' ท่า' : 'ยังไม่มีท่าที่เทียบได้'}</span>
+    ${total
+      ? `<span class="big-line"><strong class="big ${tally.up ? 'ok' : ''}">${tally.up}</strong> <span class="muted">จาก ${total} ท่า</span></span>
+        <strong>ดีขึ้นจากครั้งแรก</strong>
+        ${rest ? `<span class="muted">${rest}</span>` : ''}`
+      : '<strong class="big">—</strong><span class="muted">เล่นท่าเดิม 2 ครั้งขึ้นไป จะเห็นผลที่นี่</span>'}
   </section>`;
 }
 
@@ -41,24 +37,14 @@ function monthCard() {
   const today = D.todayISO();
   const monthStart = today.slice(0, 8) + '01';
   const days = D.daysPlayedBetween(monthStart, today);
-  const prs = D.personalRecords();
-  const monthPrs = prs.filter((r) => r.date >= monthStart).length;
+  const prs = D.personalRecords().filter((r) => r.date >= monthStart);
   const latest = prs
     .slice(0, 3)
-    .map(
-      (r) => `<div class="pr-row">${avatar(r.p, 'sm')}
-        <span class="stack-0 grow"><strong>${esc(r.ex.name)} ${esc(D.metricText(r.ex, r.value))}</strong>
-        <span class="muted">${D.isWeighted(r.ex) ? 'หนักที่สุดที่เคยยก' : 'มากที่สุดที่เคยทำ'} · ${esc(r.p.name)} · ${D.fmtShortDate(r.date)}</span></span>
-        <span class="pr-star" aria-hidden="true">★</span></div>`,
-    )
+    .map((r) => `<div class="cmp-row">${dot(r.p)}<span class="grow">${esc(r.p.name)} · ${esc(r.ex.name)}</span><strong>${esc(D.metricText(r.ex, r.value))}</strong></div>`)
     .join('');
   return `<section class="card">
-    <h3 class="label">เดือน${D.MONTH_FULL[D.parseISO(today).getMonth()]}</h3>
-    <div class="stats">
-      <div class="stat"><strong>${days}</strong><span class="muted">วันที่ไปยิม</span></div>
-      <div class="stat"><strong>${monthPrs}</strong><span class="muted">สถิติใหม่</span></div>
-    </div>
-    ${latest ? `<h3 class="label">สถิติใหม่ล่าสุด</h3><div class="stack-8">${latest}</div>` : ''}
+    <h3>เดือน${D.MONTH_FULL[D.parseISO(today).getMonth()]} ไปยิม ${days} วัน</h3>
+    ${latest ? `<span class="muted">สถิติใหม่ ${prs.length} ครั้ง${prs.length > 3 ? ' (ล่าสุด 3 ครั้ง)' : ''}</span><div class="stack-6">${latest}</div>` : ''}
   </section>`;
 }
 
@@ -69,18 +55,17 @@ function exerciseRows(people) {
     let latest = '';
     const lines = people
       .map((p) => {
-        const h = D.history(ex.id, p.id);
+        const h = D.progressOf(ex, p.id);
         if (!h.length) return '';
         const cur = h[h.length - 1];
         if (cur.date > latest) latest = cur.date;
-        if (h.length === 1) {
-          return `<div class="cmp-row">${dot(p)}<span class="who">${esc(p.name)}</span><span class="grow">ครั้งแรก ${esc(D.metricText(ex, D.metricOf(ex, cur)))}</span><span class="tag">เริ่มแล้ว</span></div>`;
-        }
-        const base = st.base === 'first' ? h[0] : h[h.length - 2];
-        const c = D.change(ex, base, cur);
+        const c = h.length > 1 ? D.change(ex, h[0], cur) : null;
+        const now = D.metricText(ex, D.metricOf(ex, cur));
+        const first = D.metricText(ex, D.metricOf(ex, h[0]));
+        const sub = [c && first !== now ? `เริ่มที่ ${first}` : '', D.isComplete(cur) ? '' : `ครบ ${cur.sets_done}/${cur.target_sets} เซ็ท`].filter(Boolean).join(' · ');
         return `<div class="cmp-row">${dot(p)}<span class="who">${esc(p.name)}</span>
-          <span class="grow">${esc(D.metricText(ex, D.metricOf(ex, base)))} <span class="muted">→</span> <strong>${esc(D.metricText(ex, D.metricOf(ex, cur)))}</strong></span>
-          <span class="tag ${BADGE[c.kind]}">${esc(c.text)}</span></div>`;
+          <span class="stack-0 grow"><strong>${esc(now)}</strong>${sub ? `<span class="muted">${esc(sub)}</span>` : ''}</span>
+          <span class="tag ${c ? BADGE[c.kind] : ''}">${c ? esc(c.text) : 'เพิ่งเริ่ม'}</span></div>`;
       })
       .join('');
     if (lines) {
@@ -98,15 +83,14 @@ function exerciseRows(people) {
 function overview() {
   const people = D.profiles();
   if (!store.all('results').length) {
-    return `<header class="page-head"><h1>ภาพรวม</h1></header>
+    return `<header class="page-head"><h1>ภาพรวม</h1>${refreshBtn()}</header>
       <div class="empty"><p>ยังไม่มีผลการเล่น พอบันทึกครั้งแรก ที่นี่จะบอกว่าคุณกับแฟนแข็งแรงขึ้นแค่ไหน</p><a class="btn-ghost" href="#/schedule">ไปหน้าตาราง</a></div>`;
   }
   return `
-    <header class="page-head"><h1>ภาพรวม</h1></header>
+    <header class="page-head"><h1>ภาพรวม</h1>${refreshBtn()}</header>
     <div class="person-cards">${people.map(personCard).join('')}</div>
     ${monthCard()}
-    <div class="row between bottom"><h2>รายท่า</h2></div>
-    ${seg('base', [['first', 'เทียบครั้งแรก'], ['prev', 'เทียบครั้งก่อน']], st.base)}
+    <div class="stack-0"><h2>รายท่า</h2><span class="muted">ผลล่าสุด เทียบกับครั้งแรก · แตะเพื่อดูกราฟและประวัติ</span></div>
     ${exerciseRows(people)}
   `;
 }
@@ -142,11 +126,11 @@ function chart(ex, series) {
     })
     .join('');
   const xl = `<text x="${L}" y="${H - 6}" class="axis">${D.fmtShortDate(dates[0])}</text>${dates.length > 1 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end" class="axis">${D.fmtShortDate(dates[dates.length - 1])}</text>` : ''}`;
-  const unit = D.isWeighted(ex) ? 'น้ำหนัก (kg)' : `${D.unitOf(ex)}ต่อเซ็ท`;
+  const unit = D.isCardio(ex) ? 'เวลา (นาที)' : D.isWeighted(ex) ? 'น้ำหนัก (kg)' : `${D.unitOf(ex)}ที่ทำได้รวมทุกเซ็ท`;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟ${unit} ${esc(ex.name)}">${grid}${lines}${xl}</svg>
     <div class="row wrap legend">
       ${series.map(({ p }) => `<span class="row tight">${dot(p)}${esc(p.name)}</span>`).join('')}
-      <span class="row tight"><span class="pt full"></span>ครบเซ็ท</span>
+      <span class="row tight"><span class="pt full"></span>${D.isCardio(ex) ? 'ครบ' : 'ครบเซ็ท'}</span>
       <span class="row tight"><span class="pt"></span>ไม่ครบ</span>
       <span class="muted">${unit}</span>
     </div>`;
@@ -161,8 +145,10 @@ function detail(exId) {
   const series = D.profiles()
     .map((p) => ({ p, h: D.history(ex.id, p.id).filter((e) => e.date >= since) }))
     .filter((s) => s.h.length);
+  // กราฟและสรุปใช้เฉพาะผลที่เทียบกันได้ ส่วนประวัติแสดงทุกครั้ง
+  const graph = series.map(({ p, h }) => ({ p, h: h.filter((e) => D.comparable(ex, e)) })).filter((s) => s.h.length);
 
-  const summary = series
+  const summary = graph
     .map(({ p, h }) => {
       const cur = h[h.length - 1];
       const best = Math.max(...h.map((e) => D.metricOf(ex, e)));
@@ -178,12 +164,12 @@ function detail(exId) {
     .map(({ p, h }) => {
       const rows = h
         .map((e, i) => {
-          const c = i ? D.change(ex, h[i - 1], e) : null;
-          return `<div class="hist-row"><span class="muted hist-date">${D.fmtShortDate(e.date)}</span><span class="grow">${esc(D.resultText(ex, e))}</span>${c ? `<span class="tag ${BADGE[c.kind]}">${esc(c.text)}</span>` : '<span class="tag">ครั้งแรก</span>'}</div>`;
+          const c = i && D.comparable(ex, h[i - 1]) ? D.change(ex, h[i - 1], e) : null;
+          return `<div class="hist-row"><span class="muted hist-date">${D.fmtShortDate(e.date)}</span><span class="grow">${esc(D.resultText(ex, e))}</span>${c ? `<span class="tag ${BADGE[c.kind]}">${esc(c.text)}</span>` : i ? '' : '<span class="tag">ครั้งแรก</span>'}</div>`;
         })
         .reverse()
         .join('');
-      return `<section class="card"><div class="row">${avatar(p, 'sm')}<strong class="grow">${esc(p.name)}</strong><span class="muted">${h.length} ครั้ง</span></div><div class="hist">${rows}</div></section>`;
+      return `<section class="card"><div class="row">${avatar(p, 'sm')}<strong class="grow">${esc(p.name)}</strong><span class="muted">${h.length} ครั้ง · เทียบกับครั้งก่อนหน้า</span></div><div class="hist">${rows}</div></section>`;
     })
     .join('');
 
@@ -193,7 +179,7 @@ function detail(exId) {
     </header>
     ${seg('range', RANGES, st.range)}
     ${series.length
-      ? `<section class="card">${chart(ex, series)}<div class="stack-6">${summary}</div></section>${hist}`
+      ? `<section class="card">${chart(ex, graph)}<div class="stack-6">${summary}</div></section>${hist}`
       : '<div class="empty"><p>ยังไม่มีผลของท่านี้ในช่วงนี้</p></div>'}
   `;
 }
@@ -203,10 +189,6 @@ export function render(p) {
 }
 
 export const actions = {
-  base(d) {
-    st.base = d.k;
-    rerender();
-  },
   range(d) {
     st.range = d.k;
     rerender();

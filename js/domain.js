@@ -45,9 +45,18 @@ export const fmtNum = (n) => String(Math.round((+n || 0) * 100) / 100);
 export const profiles = () => [...store.all('profiles')].sort((a, b) => a.sort - b.sort);
 export const profileById = (id) => store.all('profiles').find((p) => p.id === id);
 export const exerciseById = (id) => store.all('exercises').find((e) => e.id === id);
-export const isWeighted = (ex) => ex.kind === 'weight';
-export const unitOf = (ex) => (ex.kind === 'time' ? ex.unit || 'วิ' : 'ครั้ง');
-export const amountStep = (ex) => (ex.kind === 'time' ? (ex.unit === 'นาที' ? 1 : 5) : 1);
+// คาร์ดิโอ (เช่น วิ่ง) บันทึกเป็นนาทีอย่างเดียว ไม่มีเซ็ท/ครั้ง
+// อยู่หมวดคาร์ดิโอหมวดเดียว = ใช่เสมอ (แม้ท่าเก่าจะตั้งแบบอื่นไว้) ; มีหมวดอื่นด้วย = ใช่เมื่อเลือกจับเวลาเป็นนาที
+export const CARDIO = 'คาร์ดิโอ';
+export const isCardioOnly = (categories) => categories.length === 1 && categories[0] === CARDIO;
+export const isCardio = (ex) => {
+  const cats = ex?.categories || [];
+  return isCardioOnly(cats) || (cats.includes(CARDIO) && ex.kind === 'time' && ex.unit === 'นาที');
+};
+export const isWeighted = (ex) => ex.kind === 'weight' && !isCardio(ex);
+const kindUnit = (ex) => (ex.kind === 'time' ? ex.unit || 'วิ' : 'ครั้ง');
+export const unitOf = (ex) => (isCardio(ex) ? 'นาที' : kindUnit(ex));
+export const amountStep = (ex) => (unitOf(ex) === 'วิ' ? 5 : 1);
 // ขยับน้ำหนักทีละเท่าไร เดาจากอุปกรณ์/ชื่อท่า: ดัมเบล 1 kg, เครื่อง/เคเบิล 5 kg, ที่เหลือ (บาร์, แผ่นน้ำหนัก) 2.5 kg
 export function weightStep(ex) {
   const s = `${ex?.equipment || ''} ${ex?.name || ''}`.toLowerCase();
@@ -58,6 +67,7 @@ export function weightStep(ex) {
 
 // ---------- เป้าหมายรายคน (ใช้กับท่านั้นทุกวัน) ----------
 export function defaultTarget(ex) {
+  if (isCardio(ex)) return { weight: 0, sets: 1, reps: 20 };
   if (ex?.kind === 'time') return ex.unit === 'นาที' ? { weight: 0, sets: 1, reps: 20 } : { weight: 0, sets: 3, reps: 30 };
   return { weight: 0, sets: 3, reps: ex?.kind === 'reps' ? 10 : 12 };
 }
@@ -65,15 +75,19 @@ export function getTarget(pid, exId) {
   return store.all('targets').find((t) => t.profile_id === pid && t.exercise_id === exId);
 }
 export function targetOrDefault(pid, exId) {
-  return getTarget(pid, exId) || { ...defaultTarget(exerciseById(exId)), profile_id: pid, exercise_id: exId };
+  const ex = exerciseById(exId);
+  const t = getTarget(pid, exId) || { ...defaultTarget(ex), profile_id: pid, exercise_id: exId };
+  // เป้าเก่าของคาร์ดิโออาจมีหลายเซ็ทหรือมีน้ำหนักค้างอยู่
+  return isCardio(ex) ? { ...t, weight: 0, sets: 1 } : t;
 }
 export async function ensureTarget(pid, exId, base) {
   const t = getTarget(pid, exId);
   if (t) return t;
-  return store.insert('targets', { profile_id: pid, exercise_id: exId, ...(base || defaultTarget(exerciseById(exId))) });
+  return store.insert('targets', { id: `t-${pid}-${exId}`, profile_id: pid, exercise_id: exId, ...(base || defaultTarget(exerciseById(exId))) });
 }
 export function targetText(ex, t) {
   const u = unitOf(ex);
+  if (isCardio(ex)) return `${t.reps} ${u}`;
   const sets = ex.kind === 'time' && t.sets === 1 ? `${t.reps} ${u}` : `${t.sets} เซ็ท × ${t.reps} ${u}`;
   return isWeighted(ex) ? `${fmtNum(t.weight)} kg · ${sets}` : sets;
 }
@@ -86,10 +100,13 @@ export async function saveNote(pid, exId, note) {
   const row = store.all('exercise_notes').find((n) => n.profile_id === pid && n.exercise_id === exId);
   const value = note.trim();
   if (row) await store.update('exercise_notes', row.id, { note: value }, { silent: true });
-  else if (value) await store.insert('exercise_notes', { profile_id: pid, exercise_id: exId, note: value }, { silent: true });
+  else if (value) await store.insert('exercise_notes', { id: `n-${pid}-${exId}`, profile_id: pid, exercise_id: exId, note: value }, { silent: true });
 }
 
 // ---------- แผนประจำสัปดาห์ ----------
+// ของชิ้นเดียวกันใช้ id เดียวกันทุกเครื่อง (แผน = วัน+ท่า, วันเล่น = วันที่, ผล = วันเล่น+ท่า+คน, เป้า/โน้ต = คน+ท่า)
+// สองเครื่องเพิ่มพร้อมกันจึงไม่ซ้ำและไม่พัง เพราะ API ข้าม id ที่มีอยู่แล้ว
+export const planItemId = (wd, exId) => `pl-${wd}-${exId}`;
 export const planItemsOf = (wd) =>
   store
     .all('plan_items')
@@ -137,10 +154,24 @@ export function resultOf(sessionId, exId, pid) {
 }
 export const isComplete = (r) => r.sets_done >= r.target_sets;
 
+// set_reps = จำนวนครั้งที่ทำได้จริงในแต่ละเซ็ท เช่น [12, 8, null] (null = ยังไม่ได้เล่นเซ็ทนั้น)
+// ผลเก่าไม่มีค่านี้ รู้แค่ว่าครบกี่เซ็ท จึงเดาจาก sets_done
+export const setReps = (r) =>
+  Array.isArray(r.set_reps) ? r.set_reps : Array.from({ length: r.target_sets }, (_, i) => (i < r.sets_done ? r.target_reps : null));
+export const totalReps = (r) => setReps(r).reduce((sum, n) => sum + (n || 0), 0);
+// รู้จำนวนครั้งจริงแน่ ๆ ไหม (ผลเก่าที่เล่นไม่ครบ ไม่รู้ว่าเซ็ทที่ขาดทำได้กี่ครั้ง)
+const knowsReps = (r) => Array.isArray(r.set_reps) || isComplete(r);
+
 export function resultText(ex, r) {
   const sets = `${r.sets_done}/${r.target_sets} เซ็ท`;
-  if (isWeighted(ex)) return `${fmtNum(r.weight)} kg · ${sets}`;
-  return `${sets} × ${r.target_reps} ${unitOf(ex)}`;
+  // ผลเก่าของคาร์ดิโอที่เคยบันทึกเป็นเซ็ท แสดงตามที่บันทึกไว้จริง
+  if (isCardio(ex)) return r.target_sets > 1 ? `${sets} × ${r.target_reps} ${kindUnit(ex)}` : `${r.target_reps} ${unitOf(ex)}`;
+  const kg = isWeighted(ex) ? `${fmtNum(r.weight)} kg · ` : '';
+  // ทำได้ไม่ตรงเป้า: บอกจำนวนครั้งจริงของแต่ละเซ็ท
+  if (Array.isArray(r.set_reps) && r.set_reps.some((n) => n !== r.target_reps)) {
+    return `${kg}${sets} (${r.set_reps.map((n) => n ?? '–').join(', ')} ${unitOf(ex)})`;
+  }
+  return kg ? kg + sets : `${sets} × ${r.target_reps} ${unitOf(ex)}`;
 }
 
 // ประวัติของคนหนึ่งในท่าหนึ่ง เรียงจากเก่าไปใหม่
@@ -157,21 +188,9 @@ export function lastBefore(exId, pid, date) {
   return h[h.length - 1] || null;
 }
 
-// เทียบครั้งนี้กับครั้งก่อน
-export function compare(ex, prev, cur) {
-  if (!prev) return { kind: 'first', text: 'ครั้งแรก' };
-  if (isWeighted(ex)) {
-    const diff = Math.round((cur.weight - prev.weight) * 100) / 100;
-    if (diff > 0) return { kind: 'up', text: `พัฒนา +${fmtNum(diff)} kg` };
-    if (diff < 0) return { kind: 'down', text: `ลดลง ${fmtNum(diff)} kg` };
-  } else {
-    if (cur.target_reps > prev.target_reps) return { kind: 'up', text: `พัฒนา +${cur.target_reps - prev.target_reps} ${unitOf(ex)}` };
-    if (cur.target_reps < prev.target_reps) return { kind: 'down', text: `ลดลง ${cur.target_reps - prev.target_reps} ${unitOf(ex)}` };
-  }
-  if (cur.sets_done > prev.sets_done) return { kind: 'up', text: 'ครบมากขึ้น' };
-  if (cur.sets_done < prev.sets_done) return { kind: 'down', text: 'ทำได้น้อยลง' };
-  return { kind: 'same', text: 'เท่าเดิม' };
-}
+// ประวัติที่เอามาเทียบกันได้: ตัดผลเก่าของคาร์ดิโอที่บันทึกเป็นเซ็ทออก (คนละหน่วยกับนาที)
+export const comparable = (ex, r) => !(isCardio(ex) && r.target_sets > 1);
+export const progressOf = (ex, pid) => history(ex.id, pid).filter((r) => comparable(ex, r));
 
 // คำแนะนำครั้งหน้า: ดูจาก 2 ครั้งล่าสุด
 export function suggest(ex, h) {
@@ -203,43 +222,52 @@ export function searchExercises(q, cat) {
 }
 
 // ---------- ภาพรวม ----------
-export const metricOf = (ex, r) => (isWeighted(ex) ? r.weight : r.target_reps);
-export const metricText = (ex, v) => (isWeighted(ex) ? `${fmtNum(v)} kg` : `${v} ${unitOf(ex)}`);
+// ตัวเลขหลักของท่า: ใช้น้ำหนัก = kg, คาร์ดิโอ = นาที, ที่เหลือ = จำนวนครั้ง (หรือเวลา) ที่ทำได้จริงรวมทุกเซ็ท
+export const metricOf = (ex, r) => (isWeighted(ex) ? +r.weight || 0 : isCardio(ex) ? r.target_reps : totalReps(r));
+export const metricText = (ex, v) => (isWeighted(ex) ? `${fmtNum(v)} kg` : isCardio(ex) ? `${v} ${unitOf(ex)}` : `รวม ${v} ${unitOf(ex)}`);
 
-// การเปลี่ยนแปลงจาก base ไป cur: kind = up | same | down, pct = เปอร์เซ็นต์ (ถ้าคำนวณได้)
+// เทียบ cur กับ base จากที่ทำได้จริง ไม่ใช่จากเป้า
+// kind = up (ดีขึ้น) | try (หนักขึ้นแต่ยังเล่นไม่ครบ) | same | down
 export function change(ex, base, cur) {
-  const a = metricOf(ex, base);
-  const b = metricOf(ex, cur);
-  const pct = a > 0 ? Math.round(((b - a) / a) * 100) : null;
-  if (b > a) return { kind: 'up', pct, text: pct != null ? `▲ +${pct}%` : '▲ พัฒนา' };
-  if (b < a) return { kind: 'down', pct, text: pct != null ? `▼ ${pct}%` : '▼ ลดลง' };
-  if (cur.sets_done > base.sets_done) return { kind: 'up', pct: 0, text: '▲ ครบมากขึ้น' };
-  if (cur.sets_done < base.sets_done) return { kind: 'down', pct: 0, text: '▼ ทำได้น้อยลง' };
-  return { kind: 'same', pct: 0, text: 'เท่าเดิม' };
+  const diff = Math.round((metricOf(ex, cur) - metricOf(ex, base)) * 100) / 100;
+  const signed = (n, unit) => `${n > 0 ? '+' : '−'}${fmtNum(Math.abs(n))} ${unit}`;
+  if (isWeighted(ex) && diff > 0) {
+    return isComplete(cur) ? { kind: 'up', text: `▲ ${signed(diff, 'kg')}` } : { kind: 'try', text: 'หนักขึ้น แต่ยังไม่ครบ' };
+  }
+  if (isWeighted(ex) && diff < 0) {
+    return isComplete(cur) && !isComplete(base) ? { kind: 'same', text: 'เบาลง แต่เล่นครบ' } : { kind: 'down', text: `▼ ${signed(diff, 'kg')}` };
+  }
+  // คาร์ดิโอเทียบนาที ; ที่เหลือ (รวมถึงน้ำหนักเท่าเดิม) เทียบจำนวนครั้งที่ทำได้จริง
+  if (isCardio(ex) || (knowsReps(base) && knowsReps(cur))) {
+    const n = isCardio(ex) ? diff : totalReps(cur) - totalReps(base);
+    if (n) return { kind: n > 0 ? 'up' : 'down', text: `${n > 0 ? '▲' : '▼'} ${signed(n, unitOf(ex))}` };
+  } else if (cur.sets_done !== base.sets_done) {
+    return cur.sets_done > base.sets_done ? { kind: 'up', text: '▲ ครบมากขึ้น' } : { kind: 'down', text: '▼ ครบน้อยลง' };
+  }
+  return { kind: 'same', text: 'เท่าเดิม' };
 }
 
 // สรุปของคนหนึ่ง: เทียบครั้งแรกกับครั้งล่าสุดของทุกท่าที่เล่นอย่างน้อย 2 ครั้ง
 export function personSummary(pid) {
-  const tally = { up: 0, same: 0, down: 0 };
-  const pcts = [];
+  const tally = { up: 0, try: 0, same: 0, down: 0 };
+  let total = 0;
   for (const ex of store.all('exercises')) {
-    const h = history(ex.id, pid);
+    const h = progressOf(ex, pid);
     if (h.length < 2) continue;
-    const c = change(ex, h[0], h[h.length - 1]);
-    tally[c.kind]++;
-    if (c.pct != null && metricOf(ex, h[0]) > 0) pcts.push(c.pct);
+    tally[change(ex, h[0], h[h.length - 1]).kind]++;
+    total++;
   }
-  const avg = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
-  return { tally, avg, total: tally.up + tally.same + tally.down };
+  return { tally, total };
 }
 
-// สถิติใหม่: ครั้งที่ทำได้มากกว่าทุกครั้งก่อนหน้า (ไม่นับครั้งแรก)
+// สถิติใหม่: ครั้งที่ทำได้มากกว่าทุกครั้งก่อนหน้า (ไม่นับครั้งแรก) ท่าที่ใช้น้ำหนักนับเฉพาะครั้งที่เล่นครบ
 export function personalRecords() {
   const out = [];
   for (const p of store.all('profiles')) {
     for (const ex of store.all('exercises')) {
       let best = null;
-      for (const e of history(ex.id, p.id)) {
+      for (const e of progressOf(ex, p.id)) {
+        if (isWeighted(ex) ? !isComplete(e) : !isCardio(ex) && !knowsReps(e)) continue;
         const v = metricOf(ex, e);
         if (best != null && v > best) out.push({ p, ex, date: e.date, value: v });
         if (best == null || v > best) best = v;

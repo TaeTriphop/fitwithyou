@@ -1,7 +1,7 @@
 // แท็บ "คลังท่า": ค้นหา กรองหมวด ใส่ลงวันในแผน และเพิ่ม/แก้ท่าเอง
 import { store, uid } from '../data/store.js';
 import { rerender } from '../core.js';
-import { esc, icon, dot, thumb, sheet, toast, imageUrlProblem, IMAGE_HINT } from '../ui.js';
+import { esc, icon, dot, thumb, sheet, toast, clipLinks, refreshBtn } from '../ui.js';
 import * as D from '../domain.js';
 
 const KINDS = [
@@ -53,7 +53,7 @@ export function render() {
   return `
     <header class="page-head">
       <h1>คลังท่า</h1>
-      <button type="button" class="btn-sm" data-act="openCreate">${icon('plus', 16)}ท่าใหม่</button>
+      <div class="row">${refreshBtn()}<button type="button" class="btn-sm" data-act="openCreate">${icon('plus', 16)}ท่าใหม่</button></div>
     </header>
     ${banner}
     <label class="search">
@@ -102,6 +102,10 @@ function assignSheet() {
     })
     .join('');
 
+  const notes = people
+    .map((p) => `<label class="row">${dot(p)}<span class="note-who">${esc(p.name)}</span><input class="input grow" data-change="note" data-pid="${esc(p.id)}" data-ex="${esc(ex.id)}" value="${esc(D.noteOf(p.id, ex.id))}" placeholder="เช่น เบาะระดับ 4" maxlength="80" enterkeyhint="done" aria-label="โน้ตของ${esc(p.name)}"></label>`)
+    .join('');
+
   const n = s.days.length;
   const inPlan = store.all('plan_items').some((i) => i.exercise_id === ex.id);
   return sheet({
@@ -110,13 +114,12 @@ function assignSheet() {
     body: `
       ${ex.image_url ? `<div class="hero">${thumb(ex, 'lg')}</div>` : ''}
       <div class="row wrap">
-        ${ex.video_url
-          ? `<a class="btn-sm" href="${esc(ex.video_url)}" target="_blank" rel="noopener">${icon('play', 14)}ดูคลิปตัวอย่าง</a>`
-          : `<button type="button" class="btn-sm" data-act="openEdit" data-id="${ex.id}">${icon('plus', 14)}เพิ่มคลิปตัวอย่าง</button>`}
+        ${clipLinks(ex)}
         <button type="button" class="btn-sm" data-act="openEdit" data-id="${ex.id}">${icon('edit', 14)}แก้ไขท่า</button>
       </div>
       <div class="field"><span class="label">เล่นวันไหนบ้าง (เลือกได้หลายวัน)</span><div class="daypicks">${dayBtns}</div></div>
       <div class="field"><span class="label">ใครเล่น</span><div class="seg seg-btns">${whoOpts}</div></div>
+      <section class="stack-8"><h3 class="label">โน้ตตั้งเครื่อง (จำแยกของแต่ละคน)</h3>${notes}</section>
       <section class="stack-8"><h3 class="label">เล่นครั้งล่าสุด</h3>${history || '<p class="muted">ยังไม่เคยบันทึกท่านี้</p>'}</section>`,
     footer: `<button type="button" class="btn-ghost" data-act="closeSheet">ปิด</button>
       <button type="button" class="btn grow" data-act="saveAssign" ${!n && !inPlan ? 'disabled' : ''}>${n ? `บันทึกลงแผน ${n} วัน` : inPlan ? 'เอาออกจากแผน' : 'เลือกวันก่อน'}</button>`,
@@ -126,6 +129,7 @@ function assignSheet() {
 function formSheet() {
   const f = st.sheet.form;
   const isEdit = !!f.id;
+  const cardioOnly = D.isCardioOnly(f.categories);
   const ex = isEdit ? D.exerciseById(f.id) : null;
   const hasLogs = isEdit && store.all('results').some((l) => l.exercise_id === f.id);
   const catBtns = D.CATEGORIES.map((c) => {
@@ -147,12 +151,8 @@ function formSheet() {
       ${input('muscles', 'กล้ามเนื้อที่โดน (ไม่ใส่ก็ได้)', 'เช่น ขาหน้า · ก้น')}
       <div class="field"><span class="label">หมวด (ใช้ค้นหา เลือกได้หลายหมวด)</span><div class="row wrap">${catBtns}</div></div>
       ${input('equipment', 'อุปกรณ์ (ไม่ใส่ก็ได้)', 'เช่น เครื่อง, ดัมเบล, เคเบิล')}
-      <div class="field"><span class="label">บันทึกแบบไหน</span><div class="seg seg-btns">${kindBtns}</div></div>
-      ${f.kind === 'time' ? `<div class="field"><span class="label">หน่วยเวลา</span><div class="seg seg-btns">${unitBtns}</div></div>` : ''}
-      ${input('video_url', 'คลิปตัวอย่าง (ไม่ใส่ก็ได้)', 'ลิงก์จาก YouTube, Instagram หรือ TikTok', 'url')}
-      ${input('image_url', 'รูป (ไม่ใส่ก็ได้)', 'https://i.pinimg.com/...', 'url')}
-      <p class="muted">${IMAGE_HINT}</p>
-      <div id="img-preview" class="hero">${f.image_url ? thumb({ image_url: f.image_url }, 'lg') : ''}</div>
+      <div class="field"><span class="label">บันทึกแบบไหน</span>${cardioOnly ? '<p class="muted">คาร์ดิโอบันทึกเป็นนาที ไม่ต้องใส่เซ็ทหรือครั้ง</p>' : `<div class="seg seg-btns">${kindBtns}</div>`}</div>
+      ${!cardioOnly && f.kind === 'time' ? `<div class="field"><span class="label">หน่วยเวลา</span><div class="seg seg-btns">${unitBtns}</div></div>` : ''}
       ${canDelete ? `<button type="button" class="btn-danger" data-act="deleteEx">${icon('trash', 18)}ลบท่านี้</button>` : ''}
       ${isEdit && hasLogs ? '<p class="muted">ท่านี้มีประวัติการเล่นแล้ว จึงลบไม่ได้ แต่แก้ไขได้</p>' : ''}`,
     footer: `<button type="button" class="btn-ghost" data-act="closeSheet">ยกเลิก</button>
@@ -173,11 +173,12 @@ export const inputs = {
   form(value, d) {
     if (st.sheet?.type !== 'form') return;
     st.sheet.form[d.f] = value;
-    if (d.f === 'image_url') {
-      const el = document.getElementById('img-preview');
-      const ok = value.trim() && !imageUrlProblem(value);
-      if (el) el.innerHTML = ok ? thumb({ image_url: value.trim() }, 'lg') : '';
-    }
+  },
+};
+
+export const changes = {
+  async note(value, d) {
+    await D.saveNote(d.pid, d.ex, value);
   },
 };
 
@@ -205,27 +206,29 @@ export const actions = {
     rerender();
   },
   async saveAssign() {
-    const { id, days, who: whoKey } = st.sheet;
+    const { id, days, who: whoKey, days0, who0 } = st.sheet;
     const people = D.profiles();
     const who = whoKey === 'all' ? people.map((p) => p.id) : [whoKey];
     const existing = store.all('plan_items').filter((i) => i.exercise_id === id);
     st.sheet = null;
     for (const it of existing) {
-      if (!days.includes(it.weekday)) await store.remove('plan_items', it.id);
-      else if (it.who.join() !== who.join()) await store.update('plan_items', it.id, { who });
+      // แก้เฉพาะที่คนใช้เปลี่ยนเองในแผ่นนี้ ไม่ลบวันที่อีกเครื่องเพิ่งเพิ่มเข้ามาระหว่างเปิดแผ่นค้างไว้
+      if (days0.includes(it.weekday) && !days.includes(it.weekday)) await store.remove('plan_items', it.id);
+      else if (whoKey !== who0 && it.who.join() !== who.join()) await store.update('plan_items', it.id, { who });
     }
     for (const wd of days) {
-      if (existing.some((i) => i.weekday === wd)) continue;
-      await store.insert('plan_items', { weekday: wd, exercise_id: id, sort: D.planItemsOf(wd).length, who });
+      if (days0.includes(wd) || existing.some((i) => i.weekday === wd)) continue;
+      await store.insert('plan_items', { id: D.planItemId(wd, id), weekday: wd, exercise_id: id, sort: D.planItemsOf(wd).length, who });
     }
     for (const pid of who) await D.ensureTarget(pid, id);
     rerender();
     toast(days.length ? 'บันทึกลงแผนแล้ว' : 'เอาออกจากแผนแล้ว');
   },
   openCreate() {
+    const cardio = st.cat === D.CARDIO;
     st.sheet = {
       type: 'form',
-      form: { id: null, name: st.q.trim(), muscles: '', equipment: '', categories: st.cat !== 'ทั้งหมด' ? [st.cat] : [], kind: 'weight', unit: 'วิ', video_url: '', image_url: '' },
+      form: { id: null, name: st.q.trim(), muscles: '', equipment: '', categories: st.cat !== 'ทั้งหมด' ? [st.cat] : [], kind: cardio ? 'time' : 'weight', unit: cardio ? 'นาที' : 'วิ' },
     };
     rerender();
   },
@@ -233,13 +236,18 @@ export const actions = {
     const e = D.exerciseById(d.id);
     st.sheet = {
       type: 'form',
-      form: { id: e.id, name: e.name, muscles: e.muscles || '', equipment: e.equipment || '', categories: [...e.categories], kind: e.kind, unit: e.unit || 'วิ', video_url: e.video_url || '', image_url: e.image_url || '' },
+      form: { id: e.id, name: e.name, muscles: e.muscles || '', equipment: e.equipment || '', categories: [...e.categories], kind: e.kind, unit: e.unit || 'วิ' },
     };
     rerender();
   },
   formCat(d) {
     const f = st.sheet.form;
     f.categories = f.categories.includes(d.c) ? f.categories.filter((c) => c !== d.c) : [...f.categories, d.c];
+    // ท่าใหม่ที่เลือกหมวดคาร์ดิโอ ตั้งเป็นจับเวลาแบบนาทีให้เลย (ถ้ามีหมวดอื่นด้วยยังเปลี่ยนเองได้)
+    if (!f.id && d.c === D.CARDIO && f.categories.includes(D.CARDIO)) {
+      f.kind = 'time';
+      f.unit = 'นาที';
+    }
     rerender();
   },
   formKind(d) {
@@ -257,19 +265,16 @@ export const actions = {
     if (!f.categories.length) return toast('เลือกหมวดอย่างน้อย 1 หมวด');
     const dup = store.all('exercises').find((e) => e.name.toLowerCase() === name.toLowerCase() && e.id !== f.id);
     if (dup) return toast('มีท่าชื่อนี้อยู่แล้ว');
-    const url = f.video_url.trim();
-    if (url && !/^https?:\/\//i.test(url)) return toast('ลิงก์คลิปต้องขึ้นต้นด้วย https://');
-    const imgProblem = imageUrlProblem(f.image_url);
-    if (imgProblem) return toast(imgProblem);
+    const cardioOnly = D.isCardioOnly(f.categories);
+    const kind = cardioOnly ? 'time' : f.kind;
+    // ลิงก์คลิปและรูปเดิมไม่ได้ส่งไปด้วย จึงไม่ถูกแก้หรือลบ
     const row = {
       name,
       muscles: f.muscles.trim(),
       equipment: f.equipment.trim(),
       categories: f.categories,
-      kind: f.kind,
-      unit: f.kind === 'time' ? f.unit : null,
-      video_url: url,
-      image_url: f.image_url.trim(),
+      kind,
+      unit: cardioOnly ? 'นาที' : kind === 'time' ? f.unit : null,
     };
     if (f.id) {
       await store.update('exercises', f.id, row);
@@ -299,7 +304,9 @@ function assignStateFor(id) {
   const people = D.profiles();
   const items = store.all('plan_items').filter((i) => i.exercise_id === id);
   const days = [...new Set(items.map((i) => i.weekday))];
+  const days0 = [...days]; // วันที่อยู่ในแผนตอนเปิดแผ่น
   if (st.day != null && !days.includes(st.day)) days.push(st.day);
-  const who0 = items[0]?.who || people.map((p) => p.id);
-  return { id, days, who: who0.length >= people.length ? 'all' : who0[0] };
+  const inPlan = items[0]?.who || people.map((p) => p.id);
+  const who = inPlan.length >= people.length ? 'all' : inPlan[0];
+  return { id, days, days0, who, who0: who };
 }
