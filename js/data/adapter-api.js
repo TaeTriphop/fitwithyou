@@ -58,6 +58,15 @@ export function createApiAdapter({ url, pin }) {
     return res.json();
   }
 
+  // ส่งการเขียนทีละคำขอตามลำดับที่กด: กดรัว ๆ แล้วคำขอหลังจะไม่แซงคำขอแรก
+  // (เช่น แก้ผลก่อนที่ผลจะถูกเพิ่ม หรือค่าเก่าทับค่าใหม่) หน้าจออัปเดตไปก่อนแล้ว จึงไม่ต้องรอ
+  let last = Promise.resolve();
+  const write = (...args) => {
+    const p = last.then(() => call(...args));
+    last = p.catch(() => {});
+    return p;
+  };
+
   const t = (table) => `/api/t/${encodeURIComponent(table)}`;
   const avatarPath = (id) => `/api/profiles/${encodeURIComponent(id)}/avatar`;
 
@@ -65,11 +74,11 @@ export function createApiAdapter({ url, pin }) {
     name: 'api',
     selectAll: () => call('GET', '/api/all'),
     select: (table) => call('GET', t(table)),
-    insert: (table, rows) => call('POST', t(table), rows),
-    update: (table, id, patch) => call('PATCH', `${t(table)}/${encodeURIComponent(id)}`, patch),
-    remove: (table, ids) => call('POST', `${t(table)}/delete`, { ids }),
+    insert: (table, rows) => write('POST', t(table), rows),
+    update: (table, id, patch) => write('PATCH', `${t(table)}/${encodeURIComponent(id)}`, patch),
+    remove: (table, ids) => write('POST', `${t(table)}/delete`, { ids }),
     // ฝั่งเซิร์ฟเวอร์ทำใน transaction เดียว: ถ้าพังกลางทาง ข้อมูลเดิมไม่หาย
-    replaceAll: (tables) => call('PUT', '/api/all', { tables }),
+    replaceAll: (tables) => write('PUT', '/api/all', { tables }),
 
     // คืน { avatar_url: '/uploads/avatars/...' } (path บนเซิร์ฟเวอร์ ใช้ mediaUrl() ใน ui.js แปลงเป็นลิงก์เต็ม)
     uploadAvatar(id, blob) {

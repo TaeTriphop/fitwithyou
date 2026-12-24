@@ -1,7 +1,7 @@
 import { store, pinStore } from './data/store.js';
 import { buildSeed } from './data/seed.js';
 import { setRenderer } from './core.js';
-import { esc, toast } from './ui.js';
+import { esc, toast, setSyncing } from './ui.js';
 import { todayISO } from './domain.js';
 import * as scheduleView from './views/schedule.js';
 import * as workoutView from './views/workout.js';
@@ -79,7 +79,7 @@ function run(fn, ...args) {
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || !current || el.disabled) return;
-  const fn = current.view.actions?.[el.dataset.act];
+  const fn = current.view.actions?.[el.dataset.act] || globalActions[el.dataset.act];
   if (!fn) return;
   e.preventDefault();
   run(fn, el.dataset, el, e);
@@ -102,9 +102,32 @@ document.addEventListener('keydown', (e) => {
   if (current?.view === pinView) pinView.onKey(e);
 });
 
-// กลับมาเปิดแอพอีกครั้ง: ดึงข้อมูลล่าสุด (เผื่อแฟนบันทึกจากอีกเครื่อง)
+// ---------- ดึงข้อมูลล่าสุด (เผื่อแฟนแก้จากอีกเครื่อง) ----------
+const SYNC_MS = 15000;
+// กำลังพิมพ์อยู่: ยังไม่วาดหน้าใหม่ ไม่ให้ตัวอักษรหรือเคอร์เซอร์หาย
+const notTyping = () => !document.activeElement?.matches?.('input, textarea, select');
+
+function autoSync() {
+  if (!document.hidden && ready && store.isRemote) store.sync({ canApply: notTyping }).catch(() => {}); // เน็ตหลุดก็เงียบไว้ รอบหน้าลองใหม่
+}
+setInterval(autoSync, SYNC_MS);
+
+// ปุ่มรีเฟรชเล็ก ๆ ที่หัวหน้าจอ (refreshBtn ใน ui.js) ใช้ได้ทุกหน้า
+const globalActions = {
+  async refresh() {
+    setSyncing(true);
+    try {
+      const res = await store.sync({ fresh: true });
+      toast(res === 'ok' ? 'อัปเดตล่าสุดแล้ว' : 'กำลังบันทึกอยู่ ลองอีกครั้ง');
+    } finally {
+      setSyncing(false);
+    }
+  },
+};
+
+// กลับมาเปิดแอพอีกครั้ง: ดึงทันที ไม่ต้องรอรอบ
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && ready && store.isRemote && !document.querySelector('.sheet-layer')) store.reload().catch(() => {});
+  autoSync();
 });
 
 // ---------- เริ่มแอพ ----------

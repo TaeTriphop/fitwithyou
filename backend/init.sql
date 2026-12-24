@@ -68,9 +68,13 @@ create table if not exists results (
   sets_done int not null,
   target_sets int not null,
   target_reps int not null,
+  set_reps jsonb,   -- จำนวนครั้งที่ทำได้จริงรายเซ็ท เช่น [12, 8, null] ; null ทั้งช่อง = ผลเก่าหรือคาร์ดิโอ
   created_at timestamptz not null default now(),
   unique (session_id, exercise_id, profile_id)
 );
+
+-- ฐานข้อมูลที่สร้างไว้ก่อนมีคอลัมน์นี้ (รันซ้ำได้ ไม่กระทบข้อมูลเดิม)
+alter table results add column if not exists set_reps jsonb;
 
 create table if not exists exercise_notes (
   id text primary key,

@@ -98,6 +98,14 @@ git pull && docker compose --profile caddy up -d --build   # รูปใน ./u
 docker compose logs -f api                                 # ดู log
 ```
 
+### อัปเดตโครงสร้างฐานข้อมูล
+คอลัมน์ `results.set_reps` (จำนวนครั้งจริงรายเซ็ท) ต้องเพิ่มก่อน push หน้าเว็บ แล้วรีสตาร์ท API เพราะ API อ่านรายชื่อคอลัมน์ตอนเริ่ม
+ถ้ายังไม่เพิ่ม แอพใช้ได้ปกติ แต่จำนวนครั้งรายเซ็ทจะไม่ถูกเก็บ รันในโฟลเดอร์ `backend/` (รันซ้ำได้ ไม่กระทบข้อมูลเดิม):
+```bash
+docker compose exec -T api python -c "import os,psycopg; c=psycopg.connect(os.environ['DATABASE_URL']); c.execute('alter table results add column if not exists set_reps jsonb'); c.commit(); print('ok')"
+docker compose restart api
+```
+
 ### สำรองข้อมูล (ใส่ cron วันละครั้ง)
 ```bash
 pg_dump "postgresql://fitwithyou:...@localhost:5432/fitwithyou" -Fc -f fitwithyou-$(date +%F).dump

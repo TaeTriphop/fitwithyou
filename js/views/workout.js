@@ -2,7 +2,7 @@
 // กดเร็ว: ปุ่ม "ครบ" บนการ์ด = บันทึกครบทุกเซ็ทด้วยน้ำหนักล่าสุดใน 1 แตะ ; แตะหัวการ์ด = เปิดแผ่นบันทึกละเอียด
 import { store, uid } from '../data/store.js';
 import { rerender, go } from '../core.js';
-import { esc, icon, dot, avatar, thumb, sheet, toast, buzz } from '../ui.js';
+import { esc, icon, dot, avatar, thumb, sheet, toast, buzz, clipLinks, refreshBtn } from '../ui.js';
 import * as D from '../domain.js';
 
 // open = ท่าที่เปิดบันทึกอยู่ ; panel = 'add' | 'plan' | null
@@ -30,10 +30,13 @@ function missingPeople(it, session) {
   return D.profiles().filter((p) => it.who.includes(p.id) && !(session && D.resultOf(session.id, it.exercise_id, p.id)));
 }
 
+const resultId = (sid, exId, pid) => `r-${sid}-${exId}-${pid}`;
+
 async function ensureSession() {
   return (
     D.sessionOf(st.date) ||
     store.insert('sessions', {
+      id: `s-${st.date}`,
       date: st.date,
       plan_weekday: D.planWeekdayFor(st.date, st.override),
       extra_items: [],
@@ -42,15 +45,38 @@ async function ensureSession() {
   );
 }
 
-// บันทึกผล: ทำได้กี่เซ็ท (toggle = แตะซ้ำเพื่อยกเลิก) น้ำหนักใช้ค่าล่าสุดของคนนั้น (targets.weight)
-async function saveResult(exId, pid, setsDone, toggle) {
-  const t = await D.ensureTarget(pid, exId);
+// บันทึกว่าครบทุกเซ็ทตามเป้า (คาร์ดิโอ = ทำครบตามนาที) น้ำหนักใช้ค่าล่าสุดของคนนั้น (targets.weight)
+async function saveComplete(exId, pid) {
+  await D.ensureTarget(pid, exId);
   const s = await ensureSession();
+  const t = D.targetOrDefault(pid, exId);
+  const cardio = D.isCardio(D.exerciseById(exId));
   const r = D.resultOf(s.id, exId, pid);
-  if (r && toggle && r.sets_done === setsDone) return store.remove('results', r.id);
-  const row = { weight: +t.weight || 0, sets_done: setsDone, target_sets: t.sets, target_reps: t.reps };
+  const row = {
+    weight: +t.weight || 0,
+    sets_done: t.sets,
+    target_sets: t.sets,
+    target_reps: t.reps,
+    set_reps: cardio ? null : Array(t.sets).fill(t.reps),
+  };
   if (r) return store.update('results', r.id, row);
-  return store.insert('results', { session_id: s.id, exercise_id: exId, profile_id: pid, ...row });
+  return store.insert('results', { id: resultId(s.id, exId, pid), session_id: s.id, exercise_id: exId, profile_id: pid, ...row });
+}
+
+// แก้จำนวนครั้งของเซ็ทเดียว: change(ค่าเดิมหรือ null, เป้า) คืนค่าใหม่ ; ว่างทุกเซ็ท = ยกเลิกผล
+// อ่านค่าปัจจุบันหลัง await เสมอ เพื่อให้กดรัว ๆ แล้วไม่ทับกัน
+async function saveSet(exId, pid, i, change) {
+  await D.ensureTarget(pid, exId);
+  const s = await ensureSession();
+  const t = D.targetOrDefault(pid, exId);
+  const r = D.resultOf(s.id, exId, pid);
+  const goal = r ? { sets: r.target_sets, reps: r.target_reps } : t;
+  const reps = r ? [...D.setReps(r)] : Array(goal.sets).fill(null);
+  reps[i] = change(reps[i] ?? null, goal.reps);
+  if (reps.every((n) => n == null)) return r && store.remove('results', r.id);
+  const row = { set_reps: reps, sets_done: reps.filter((n) => n != null && n >= goal.reps).length };
+  if (r) return store.update('results', r.id, row);
+  return store.insert('results', { id: resultId(s.id, exId, pid), session_id: s.id, exercise_id: exId, profile_id: pid, weight: +t.weight || 0, target_sets: goal.sets, target_reps: goal.reps, ...row });
 }
 
 // บันทึก "ครบทุกเซ็ท" ให้คนที่ยังไม่ได้บันทึก (คนที่บันทึกไว้แล้วไม่ทับ)
@@ -58,7 +84,7 @@ async function fillMissing(exId) {
   const it = itemOf(exId);
   if (!it) return;
   const people = missingPeople(it, D.sessionOf(st.date));
-  for (const p of people) await saveResult(exId, p.id, D.targetOrDefault(p.id, exId).sets, false);
+  for (const p of people) await saveComplete(exId, p.id);
   if (people.length) buzz();
 }
 
@@ -75,11 +101,12 @@ function card(it, session, people) {
       // ยังไม่บันทึก: บอกคำแนะนำน้ำหนักไว้บนการ์ดเลย (แตะชื่อท่าเพื่อใช้ค่าที่แนะนำ)
       const sug = !r && D.suggest(ex, D.history(ex.id, p.id).filter((e) => e.date < st.date));
       const hint = sug && Math.abs(sug.weight - (+t.weight || 0)) > 0.01 ? `<span class="sug-hint ${sug.dir === 'up' ? 'ok' : 'warn'}">${icon(sug.dir === 'up' ? 'up' : 'down', 12)}แนะนำ ${D.fmtNum(sug.weight)} kg</span>` : '';
+      const note = D.noteOf(p.id, ex.id);
       let btn;
-      if (!r) btn = `<button type="button" class="quick" data-act="quick" ${a} data-pid="${esc(p.id)}" aria-label="${esc(p.name)} ครบทุกเซ็ท">${icon('check', 18)}ครบ</button>`;
+      if (!r) btn = `<button type="button" class="quick" data-act="quick" ${a} data-pid="${esc(p.id)}" aria-label="${esc(p.name)} ${D.isCardio(ex) ? 'ครบ' : 'ครบทุกเซ็ท'}">${icon('check', 18)}ครบ</button>`;
       else if (D.isComplete(r)) btn = `<button type="button" class="quick on ok" data-act="open" ${a} aria-label="แก้ผลของ${esc(p.name)}">${icon('check', 18)}ครบ</button>`;
       else btn = `<button type="button" class="quick on warn" data-act="open" ${a} aria-label="แก้ผลของ${esc(p.name)}">${r.sets_done}/${r.target_sets}</button>`;
-      return `<div class="person-row">${dot(p)}<span class="who">${esc(p.name)}</span><span class="grow stack-0"><span>${esc(text)}</span>${hint}</span>${btn}</div>`;
+      return `<div class="person-row">${dot(p)}<span class="who">${esc(p.name)}</span><span class="grow stack-0"><span>${esc(text)}</span>${note ? `<span class="note-line">${esc(note)}</span>` : ''}${hint}</span>${btn}</div>`;
     })
     .join('');
   const tags = [
@@ -87,7 +114,7 @@ function card(it, session, people) {
     it.extra ? '<span class="tag">เฉพาะวันนี้</span>' : '',
   ].join('');
   const noneYet = missingPeople(it, session).length === who.length;
-  const both = who.length > 1 && noneYet ? `<button type="button" class="btn-quick-all" data-act="quickAll" ${a}>${icon('check', 18)}ทั้งคู่ครบทุกเซ็ท</button>` : '';
+  const both = who.length > 1 && noneYet ? `<button type="button" class="btn-quick-all" data-act="quickAll" ${a}>${icon('check', 18)}${D.isCardio(ex) ? 'ทั้งคู่ครบ' : 'ทั้งคู่ครบทุกเซ็ท'}</button>` : '';
   return `<div class="card ex-card ${loggedAll(it, session) ? 'is-done' : ''}">
     <button type="button" class="ex-head" data-act="open" ${a}>
       ${thumb(ex, 'sm')}<span class="stack-0 grow"><strong class="ex-name">${esc(ex.name)}</strong><span class="muted">${esc(ex.muscles || ex.categories.join(' · '))}</span></span>${icon('next', 18)}
@@ -115,6 +142,7 @@ export function render() {
     <header class="wk-top">
       <a class="icon-btn" href="#/schedule" aria-label="กลับไปตาราง">${icon('back', 22)}</a>
       <div class="stack-0 grow"><span class="muted">วัน${D.DAY_FULL[D.weekdayOf(st.date)]}</span><strong>${st.date === D.todayISO() ? 'วันนี้' : D.fmtDayDate(st.date)}</strong></div>
+      ${refreshBtn()}
     </header>
     <div class="notice">
       <p>เล่นแผนวัน${D.DAY_FULL[wd]}${title ? ` · ${esc(title)}` : ''}</p>
@@ -122,7 +150,7 @@ export function render() {
     </div>
     ${list.length
       ? `<section class="today-sum">
-          <div class="row between"><strong>${done.length}/${list.length} ท่า</strong><span class="muted">${done.length ? (todo.length ? `เหลือ ${todo.length} ท่า` : 'ครบทุกท่าแล้ว') : 'แตะ "ครบ" ได้เลย หรือแตะชื่อท่าเพื่อปรับน้ำหนัก/เซ็ท'}</span></div>
+          <div class="row between"><strong>${done.length}/${list.length} ท่า</strong><span class="muted">${done.length ? (todo.length ? `เหลือ ${todo.length} ท่า` : 'ครบทุกท่าแล้ว') : 'แตะ "ครบ" ได้เลย หรือแตะชื่อท่าเพื่อปรับน้ำหนัก/เซ็ท/นาที'}</span></div>
           <div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="เล่นแล้ว ${done.length} จาก ${list.length} ท่า"><span style="width:${pct}%"></span></div>
         </section>`
       : `<div class="card center"><h3>แผนวันนี้ยังไม่มีท่า</h3><p class="muted">เลือกเล่นแผนของวันอื่น หรือเพิ่มท่าเองได้เลย</p>
@@ -170,29 +198,50 @@ function personBlock(ex, p, session) {
     </div>`;
   }
 
-  const pick = Array.from({ length: t.sets }, (_, i) => i + 1)
-    .map((n) => {
-      const on = r && r.sets_done === n;
-      const full = n === t.sets;
-      return `<button type="button" class="${on ? (full ? 'on ok' : 'on warn') : ''} ${full ? 'full' : ''}" data-act="sets" ${a} data-n="${n}" aria-pressed="${!!on}">${full ? `${icon('check', 18)}ครบ ${n}` : n}</button>`;
+  // คาร์ดิโอ: ใส่แค่นาที แล้วกดเสร็จ
+  const cardio = D.isCardio(ex);
+  const minutes = cardio
+    ? `<div class="field"><span class="label">กี่นาที (ใช้ค่าล่าสุดให้แล้ว)</span>
+      <div class="wt">
+        <button type="button" data-act="min" ${a} data-d="-5" aria-label="ลดเวลา ${esc(p.name)} 5 นาที">−5</button>
+        <label class="wt-val"><input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-change="minutes" ${a}
+          value="${t.reps}" aria-label="เวลาของ${esc(p.name)} (นาที)" onfocus="this.select()" onkeydown="if(event.key==='Enter')this.blur()"><span>นาที</span></label>
+        <button type="button" data-act="min" ${a} data-d="5" aria-label="เพิ่มเวลา ${esc(p.name)} 5 นาที">+5</button>
+      </div>
+      <div class="sets-pick"><button type="button" class="full ${r ? 'on ok' : ''}" data-act="cardioDone" ${a} aria-pressed="${!!r}">${icon('check', 18)}เสร็จแล้ว</button></div>
+    </div>`
+    : '';
+
+  // ท่าทั่วไป: แถวละเซ็ท แตะตรงกลาง = ครบตามเป้า ; − / + = ใส่จำนวนที่ทำได้จริง
+  const goal = r ? { sets: r.target_sets, reps: r.target_reps } : t;
+  const unit = D.unitOf(ex);
+  const step = D.amountStep(ex);
+  const setRows = (r ? D.setReps(r) : Array(goal.sets).fill(null))
+    .map((n, i) => {
+      const ok = n != null && n >= goal.reps;
+      const who = `เซ็ท ${i + 1} ของ${esc(p.name)}`;
+      const text = n == null ? `ครบ ${goal.reps}` : ok ? `${icon('check', 18)}${n}` : `${n}/${goal.reps}`;
+      return `<div class="set-row"><span class="set-no">เซ็ท ${i + 1}</span>
+        <button type="button" data-act="setAdj" ${a} data-i="${i}" data-d="${-step}" aria-label="ลด${unit} ${who}">−</button>
+        <button type="button" class="set-val ${n == null ? '' : ok ? 'on ok' : 'on warn'}" data-act="setTap" ${a} data-i="${i}" aria-pressed="${n != null}" aria-label="${who} ${n == null ? `ยังไม่บันทึก แตะเมื่อครบ ${goal.reps} ${unit}` : `ทำได้ ${n} ${unit}`}">${text}</button>
+        <button type="button" data-act="setAdj" ${a} data-i="${i}" data-d="${step}" aria-label="เพิ่ม${unit} ${who}">+</button></div>`;
     })
     .join('');
 
   let after = '';
   if (r) {
-    const c = D.compare(ex, prev, { ...r, weight: +r.weight || 0 });
-    after += `<span class="tag ${c.kind === 'up' ? 'ok' : c.kind === 'down' ? 'warn' : ''}">${esc(c.text)}</span>`;
+    const c = prev && D.comparable(ex, prev) ? D.change(ex, prev, r) : { kind: 'first', text: 'ครั้งแรก' };
+    after += `<span class="tag ${{ up: 'ok', try: 'accent', down: 'warn' }[c.kind] || ''}">${esc(c.text)}</span>`;
     const s = D.suggest(ex, D.history(ex.id, p.id).filter((e) => e.date <= st.date));
     if (s && !same(s.weight, t.weight)) after += `<button type="button" class="chip-sug" data-act="applyW" ${a} data-v="${s.weight}">ครั้งหน้าใช้ ${D.fmtNum(s.weight)} kg</button>`;
   }
 
   const note = D.noteOf(p.id, ex.id);
-  const sets = `${t.sets} เซ็ท × ${t.reps} ${D.unitOf(ex)}`;
   return `<div class="person-block">
     <div class="row">${avatar(p, 'sm')}<div class="stack-0 grow"><strong>${esc(p.name)}</strong>
       <span class="muted">${prev ? `ครั้งก่อน ${D.fmtShortDate(prev.date)}: ${esc(D.resultText(ex, prev))}` : 'ครั้งแรกของท่านี้'}</span></div></div>
     ${weight}
-    <div class="field"><span class="label">ทำได้กี่เซ็ท (เป้า ${esc(sets)})</span><div class="sets-pick">${pick}</div></div>
+    ${cardio ? minutes : `<div class="field"><span class="label">เป้า ${goal.sets} เซ็ท × ${goal.reps} ${unit} · ครบแล้วแตะตรงกลาง ไม่ครบกด − ใส่ที่ทำได้จริง</span><div class="set-rows">${setRows}</div></div>`}
     ${after ? `<div class="row wrap">${after}</div>` : ''}
     <details class="note">
       <summary>${icon('edit', 14)}<span class="ellipsis">${note ? esc(note) : 'เพิ่มโน้ต เช่น เบาะระดับ 4'}</span></summary>
@@ -213,7 +262,7 @@ function logSheet(list, people, session) {
   const next = list.find((x) => x.exercise_id !== it.exercise_id && !loggedAll(x, session));
 
   // ปุ่มล่าง (ระยะนิ้วโป้ง): ซ้าย = บันทึกครบให้คนที่ยังไม่บันทึก ; ขวา = ไปท่าถัดไป / จบวันนี้ / ปิด
-  const fillLabel = who.length === 1 ? 'ครบทุกเซ็ท' : missing.length > 1 ? 'ทั้งคู่ครบ' : `${esc(missing[0]?.name || '')} ครบ`;
+  const fillLabel = who.length === 1 ? (D.isCardio(ex) ? 'ครบ' : 'ครบทุกเซ็ท') : missing.length > 1 ? 'ทั้งคู่ครบ' : `${esc(missing[0]?.name || '')} ครบ`;
   const left = missing.length ? `<button type="button" class="btn-ghost" data-act="allDone">${icon('check', 18)}${fillLabel}</button>` : '';
   let right;
   if (missing.length) right = '<button type="button" class="btn grow" data-act="closeSheet">ปิด</button>';
@@ -225,7 +274,7 @@ function logSheet(list, people, session) {
     sub: ex.muscles || ex.categories.join(' · '),
     body: `
       ${ex.image_url ? `<div class="hero">${thumb(ex, 'lg')}</div>` : ''}
-      ${ex.video_url ? `<a class="btn-sm self-start" href="${esc(ex.video_url)}" target="_blank" rel="noopener">${icon('play', 14)}ดูคลิปตัวอย่าง</a>` : ''}
+      <div class="row wrap">${clipLinks(ex)}</div>
       ${who.map((p) => personBlock(ex, p, session)).join('')}
       ${it.extra ? `<button type="button" class="btn-danger" data-act="removeExtra">${icon('trash', 18)}เอาท่านี้ออกจากวันนี้</button>` : ''}`,
     footer: left + right,
@@ -298,6 +347,15 @@ export const changes = {
     }
     await setWeight(d.pid, n);
   },
+  // พิมพ์นาทีเอง (คาร์ดิโอ)
+  async minutes(value, d) {
+    const n = Math.round(parseFloat(String(value).replace(',', '.')));
+    if (Number.isNaN(n) || n < 1 || n > 1000) {
+      toast('ใส่เป็นจำนวนนาที เช่น 30');
+      return rerender();
+    }
+    await setMinutes(d.pid, n);
+  },
 };
 
 export const actions = {
@@ -317,7 +375,7 @@ export const actions = {
   },
   // ปุ่ม "ครบ" บนการ์ด: 1 แตะ = ครบทุกเซ็ทด้วยน้ำหนักล่าสุด
   async quick(d) {
-    await saveResult(d.ex, d.pid, D.targetOrDefault(d.pid, d.ex).sets, false);
+    await saveComplete(d.ex, d.pid);
     buzz();
   },
   async quickAll(d) {
@@ -326,14 +384,30 @@ export const actions = {
   async allDone() {
     await fillMissing(st.open);
   },
-  async sets(d) {
-    await saveResult(st.open, d.pid, +d.n, true);
+  // คาร์ดิโอ: กดเสร็จแล้ว / กดซ้ำเพื่อยกเลิก
+  async cardioDone(d) {
+    const s = D.sessionOf(st.date);
+    const r = s && D.resultOf(s.id, st.open, d.pid);
+    if (r) await store.remove('results', r.id);
+    else await saveComplete(st.open, d.pid);
     buzz();
+  },
+  // แตะเซ็ท: ยังไม่บันทึก → ครบตามเป้า ; บันทึกแล้ว → ล้างเซ็ทนั้น
+  async setTap(d) {
+    buzz();
+    await saveSet(st.open, d.pid, +d.i, (n, goal) => (n == null ? goal : null));
+  },
+  // − / + : เริ่มนับจากเป้า
+  async setAdj(d) {
+    await saveSet(st.open, d.pid, +d.i, (n, goal) => Math.max(0, (n ?? goal) + +d.d));
   },
   // น้ำหนักที่ปรับ = น้ำหนักที่ใช้ครั้งหน้าด้วย และแก้ผลวันนี้ให้ตรง
   async w(d) {
     const t = await D.ensureTarget(d.pid, st.open);
     await setWeight(d.pid, (+t.weight || 0) + +d.d);
+  },
+  async min(d) {
+    await setMinutes(d.pid, D.targetOrDefault(d.pid, st.open).reps + +d.d);
   },
   async setW(d) {
     await setWeight(d.pid, +d.v);
@@ -369,17 +443,22 @@ export const actions = {
   },
   async addExtra(d) {
     const people = D.profiles();
-    const s = await ensureSession();
+    await ensureSession();
     for (const p of people) await D.ensureTarget(p.id, d.id);
-    await store.update('sessions', s.id, { extra_items: [...(s.extra_items || []), { id: uid(), exercise_id: d.id, who: people.map((p) => p.id) }] });
+    // รายการนี้เก็บเป็นก้อนเดียว ดึงของล่าสุดมารวมก่อน ไม่ให้ทับท่าที่อีกเครื่องเพิ่งเพิ่ม
+    await store.sync({ fresh: true }).catch(() => {});
+    const s = D.sessionOf(st.date);
+    const extras = s.extra_items || [];
+    if (!itemOf(d.id)) await store.update('sessions', s.id, { extra_items: [...extras, { id: uid(), exercise_id: d.id, who: people.map((p) => p.id) }] });
     st.panel = null;
     st.open = d.id;
     rerender();
   },
   async removeExtra() {
     const it = openItem();
+    if (!D.sessionOf(st.date) || !it?.extra) return;
+    await store.sync({ fresh: true }).catch(() => {});
     const s = D.sessionOf(st.date);
-    if (!s || !it?.extra) return;
     const has = D.resultsOfSession(s.id).some((r) => r.exercise_id === it.exercise_id);
     if (has && !confirm('ท่านี้บันทึกผลแล้ว เอาออกพร้อมผลเลยไหม?')) return;
     await store.removeWhere('results', (r) => r.session_id === s.id && r.exercise_id === it.exercise_id);
@@ -395,6 +474,17 @@ export const actions = {
     go('#/schedule');
   },
 };
+
+// นาทีของคาร์ดิโอ: จำเป็นค่าครั้งหน้า และแก้ผลวันนี้ให้ตรง
+async function setMinutes(pid, value) {
+  const reps = Math.max(1, value);
+  const exId = st.open;
+  const t = await D.ensureTarget(pid, exId);
+  await store.update('targets', t.id, { reps, sets: 1 });
+  const s = D.sessionOf(st.date);
+  const r = s && D.resultOf(s.id, exId, pid);
+  if (r) await store.update('results', r.id, { target_reps: reps, sets_done: 1, target_sets: 1, weight: 0, set_reps: null });
+}
 
 async function setWeight(pid, value, nextOnly = false) {
   const weight = Math.max(0, Math.round(value * 100) / 100);

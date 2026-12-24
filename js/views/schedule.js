@@ -1,7 +1,7 @@
 // แท็บ "ตาราง": แผนประจำสัปดาห์ จันทร์–อาทิตย์ (ใช้ซ้ำทุกสัปดาห์)
 import { store } from '../data/store.js';
 import { rerender } from '../core.js';
-import { esc, icon, dot, avatar, thumb, sheet, toast, stepper } from '../ui.js';
+import { esc, icon, dot, avatar, thumb, refreshBtn, sheet, toast, stepper } from '../ui.js';
 import * as D from '../domain.js';
 
 const st = { sel: null, sheet: null };
@@ -51,7 +51,7 @@ export function render() {
   return `
     <header class="page-head">
       <h1>ตาราง</h1>
-      <div class="avatars">${people.map((p) => avatar(p)).join('')}</div>
+      <div class="row">${refreshBtn()}<div class="avatars">${people.map((p) => avatar(p)).join('')}</div></div>
     </header>
     <div class="days">${strip}</div>
     <div class="row between bottom">
@@ -80,6 +80,7 @@ function renderSheet() {
   const people = D.profiles();
   const u = D.unitOf(ex);
   const step = D.amountStep(ex);
+  const cardio = D.isCardio(ex);
 
   const whoBtns = people
     .map((p) => {
@@ -97,8 +98,8 @@ function renderSheet() {
         <div class="row">${avatar(p, 'sm')}<strong>${esc(p.name)}</strong></div>
         <div class="target-grid">
           ${D.isWeighted(ex) ? `<div class="field"><span class="label">น้ำหนัก (kg)</span>${stepper({ value: D.fmtNum(t.weight), dec: a('weight', -D.weightStep(ex)), inc: a('weight', D.weightStep(ex)), label: `น้ำหนัก ${p.name}` })}</div>` : ''}
-          <div class="field"><span class="label">กี่เซ็ท</span>${stepper({ value: t.sets, dec: a('sets', -1), inc: a('sets', 1), label: `จำนวนเซ็ท ${p.name}` })}</div>
-          <div class="field"><span class="label">${u}ต่อเซ็ท</span>${stepper({ value: t.reps, dec: a('reps', -step), inc: a('reps', step), label: `${u}ต่อเซ็ท ${p.name}` })}</div>
+          ${cardio ? '' : `<div class="field"><span class="label">กี่เซ็ท</span>${stepper({ value: t.sets, dec: a('sets', -1), inc: a('sets', 1), label: `จำนวนเซ็ท ${p.name}` })}</div>`}
+          <div class="field"><span class="label">${cardio ? 'กี่นาที' : `${u}ต่อเซ็ท`}</span>${stepper({ value: t.reps, dec: a('reps', -step), inc: a('reps', step), label: `${cardio ? 'จำนวนนาที' : `${u}ต่อเซ็ท`} ${p.name}` })}</div>
         </div>
       </div>`;
     })
@@ -115,7 +116,7 @@ function renderSheet() {
     body: `
       <div class="field"><span class="label">ใครเล่น</span><div class="row wrap">${whoBtns}</div></div>
       ${blocks}
-      <p class="muted">น้ำหนักจะขยับตามที่บันทึกตอนเล่นจริงด้วย</p>
+      ${cardio || D.isWeighted(ex) ? `<p class="muted">${cardio ? 'เวลา' : 'น้ำหนัก'}จะขยับตามที่บันทึกตอนเล่นจริงด้วย</p>` : ''}
       <div class="field"><span class="label">อยู่ในแผนวันไหน</span><div class="daypicks">${dayBtns}</div></div>
       <button type="button" class="btn-danger" data-act="removeItem">${icon('trash', 18)}เอาออกจากวัน${D.DAY_FULL[it.weekday]}</button>`,
     footer: '<button type="button" class="btn grow" data-act="closeSheet">เสร็จ</button>',
@@ -156,7 +157,11 @@ export const actions = {
     const wd = +d.wd;
     if (wd === it.weekday) return;
     if (D.planItemsOf(wd).some((x) => x.exercise_id === it.exercise_id)) return toast(`วัน${D.DAY_FULL[wd]}มีท่านี้อยู่แล้ว`);
-    await store.update('plan_items', it.id, { weekday: wd, sort: D.planItemsOf(wd).length });
+    // id ผูกกับวัน จึงย้ายด้วยการเพิ่มอันใหม่แล้วลบอันเดิม
+    const id = D.planItemId(wd, it.exercise_id);
+    st.sheet = { id };
+    await store.insert('plan_items', { id, weekday: wd, exercise_id: it.exercise_id, sort: D.planItemsOf(wd).length, who: it.who });
+    await store.remove('plan_items', it.id);
     toast(`ย้ายไปวัน${D.DAY_FULL[wd]}แล้ว`);
   },
   async removeItem() {

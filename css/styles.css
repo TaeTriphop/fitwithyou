@@ -759,3 +759,26 @@ details.note[open] summary { margin-bottom: 6px; }
 .sug-hint.warn { color: var(--warn); }
 /* มีปุ่มลอยเหนือแถบเมนู: ยก toast ขึ้นไม่ให้ทับปุ่ม */
 body:has(.cta-dock) .toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
+
+/* บันทึกรายเซ็ท: แถวละเซ็ท − ค่า + */
+.set-rows { display: flex; flex-direction: column; gap: 6px; }
+.set-row { display: grid; grid-template-columns: 44px 52px minmax(0, 1fr) 52px; gap: 6px; align-items: center; }
+.set-no { font-size: 13px; color: var(--muted); }
+.set-row button {
+  min-height: 48px; border-radius: var(--r-sm);
+  border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink);
+  font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.set-row .set-val { display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--surface); border-style: dashed; color: var(--muted); }
+.set-row .set-val.on { border-style: solid; }
+.set-row .set-val.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+.set-row .set-val.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
+
+/* โน้ตตั้งเครื่อง */
+.note-line { font-size: 13px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.note-who { width: 40px; flex-shrink: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ปุ่มรีเฟรช */
+.icon-btn.refresh { color: var(--muted); }
+.refresh.is-spin .ic { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

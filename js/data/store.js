@@ -9,6 +9,9 @@ export const TABLES = ['profiles', 'exercises', 'plan_items', 'targets', 'sessio
 let adapter = null;
 const cache = Object.fromEntries(TABLES.map((t) => [t, []]));
 const listeners = new Set();
+let pending = 0; // จำนวนการเขียนที่ยังส่งไม่เสร็จ
+let rev = 0; // เพิ่มทุกครั้งที่ cache ถูกแก้จากเครื่องนี้ ใช้เช็กว่าข้อมูลที่กำลังโหลดเก่าไปแล้วหรือยัง
+let pulling = null;
 let onError = (e) => console.error(e);
 
 // รหัสลับจำไว้ในเครื่อง (ใส่ครั้งเดียว)
@@ -61,11 +64,28 @@ async function loadAll() {
   // adapter ที่โหลดทุกตารางได้ในคำขอเดียว (API) ใช้ทางนั้น ไม่อย่างนั้นโหลดทีละตาราง
   const all = adapter.selectAll ? await adapter.selectAll() : null;
   for (const t of TABLES) next[t] = (all ? all[t] : await adapter.select(t)) || [];
+  rev++;
   Object.assign(cache, next);
+}
+
+// ดึงข้อมูลล่าสุดมาแทน cache โดยไม่ทับสิ่งที่เครื่องนี้เพิ่งแก้
+// คืน 'ok' | 'busy' (กำลังบันทึกอยู่ หรือมีการแก้ระหว่างโหลด หรือ canApply บอกว่ายังไม่ควรวาดหน้าใหม่)
+async function pull(canApply) {
+  if (pending || !canApply()) return 'busy';
+  const startRev = rev;
+  const all = await adapter.selectAll();
+  if (pending || rev !== startRev || !canApply()) return 'busy';
+  const next = Object.fromEntries(TABLES.map((t) => [t, all[t] || []]));
+  if (JSON.stringify(next) === JSON.stringify(cache)) return 'ok';
+  Object.assign(cache, next);
+  emit();
+  return 'ok';
 }
 
 // ถ้าบันทึกไม่สำเร็จ ให้แจ้ง แล้วโหลดข้อมูลจริงกลับมา เพื่อไม่ให้หน้าจอกับข้อมูลไม่ตรงกัน
 async function guard(promise) {
+  pending++;
+  rev++;
   try {
     await promise;
   } catch (e) {
@@ -74,6 +94,8 @@ async function guard(promise) {
       await loadAll();
       emit();
     } catch {}
+  } finally {
+    pending--;
   }
 }
 
@@ -108,6 +130,19 @@ export const store = {
   async reload() {
     await loadAll();
     emit();
+  },
+
+  // ดึงของอีกเครื่องมาแสดง (เรียกเป็นระยะจาก app.js และจากปุ่มรีเฟรช) วาดหน้าใหม่เฉพาะเมื่อมีอะไรเปลี่ยน
+  // fresh = ต้องเริ่มโหลดใหม่ ไม่ใช้คำขอที่ค้างอยู่
+  async sync({ canApply = () => true, fresh = false } = {}) {
+    if (!adapter?.selectAll) return 'ok';
+    if (pulling && !fresh) return pulling;
+    if (pulling) await pulling.catch(() => {});
+    const p = pull(canApply).finally(() => {
+      if (pulling === p) pulling = null;
+    });
+    pulling = p;
+    return p;
   },
 
   all(table) {
@@ -163,6 +198,7 @@ export const store = {
       url = await blobToDataURL(blob);
       await adapter.update('profiles', id, { avatar_url: url });
     }
+    rev++;
     cache.profiles = cache.profiles.map((p) => (p.id === id ? { ...p, avatar_url: url } : p));
     emit();
   },
@@ -170,16 +206,17 @@ export const store = {
   async clearAvatar(id) {
     if (adapter.removeAvatar) await adapter.removeAvatar(id);
     else await adapter.update('profiles', id, { avatar_url: '' });
+    rev++;
     cache.profiles = cache.profiles.map((p) => (p.id === id ? { ...p, avatar_url: '' } : p));
     emit();
   },
 
   exportAll() {
-    return { app: 'fitwithyou', version: 2, exported_at: new Date().toISOString(), tables: structuredClone(cache) };
+    return { app: 'fitwithyou', version: 3, exported_at: new Date().toISOString(), tables: structuredClone(cache) };
   },
 
   async importAll(data) {
-    if (!data || data.app !== 'fitwithyou' || data.version !== 2 || typeof data.tables !== 'object') {
+    if (!data || data.app !== 'fitwithyou' || ![2, 3].includes(data.version) || typeof data.tables !== 'object') {
       throw new Error('ไฟล์นี้ไม่ใช่ไฟล์สำรองของ FitWithYou เวอร์ชันนี้');
     }
     const tables = Object.fromEntries(TABLES.map((t) => [t, Array.isArray(data.tables[t]) ? data.tables[t] : []]));

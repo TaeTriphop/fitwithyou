@@ -34,9 +34,10 @@ Only `schedule`, `workout`, `overview`, `library`, `settings` and `pin` are wire
 **Data layer (`js/data/store.js`)**: the only way views and `domain.js` touch data.
 - Loads **every table into an in-memory cache** at init (`store.all(table)` is synchronous). `TABLES` order matters: referenced tables come first (used for inserts in `replaceAll`, reversed for deletes).
 - Writes are optimistic: update the cache, emit (re-render), then persist. On failure, `guard()` reports the error and reloads everything from the backend. Pass `{ silent: true }` for text inputs so the re-render doesn't steal focus.
-- IDs are client-generated (`uid()` → `crypto.randomUUID`), stored as `text` primary keys.
+- IDs are client-generated `text` primary keys. Rows that both phones may create use a deterministic id (`plan_items` via `D.planItemId`, `sessions` = `s-<date>`, `results`, `targets`, `exercise_notes`), so a simultaneous insert is skipped by the API's `on conflict (id) do nothing` instead of failing or duplicating. Because of this, never change `weekday` on a `plan_items` row; insert the new one and remove the old. Other rows use `uid()`.
+- `store.sync()` pulls the other phone's changes (every 15 s while visible, on return to the app, and from `refreshBtn()`). It never applies while a write is pending or the cache changed during the fetch, and re-renders only if data changed. `sessions.extra_items` is overwritten as a whole, so sync before editing it.
 - Two adapters share the same interface (`select`, `insert`, `update`, `remove`, `replaceAll`): `adapter-api.js` (our own FastAPI in `backend/`, used when `API_BASE_URL` in `js/config.js` is set; also has `selectAll`, which `loadAll` uses to fetch every table in one request, `uploadAvatar`/`removeAvatar`, and retries network failures twice) and `adapter-local.js` (localStorage key `fitwithyou:v2`, used otherwise). Supabase was removed; don't reintroduce it.
-- Backup export/import uses `{ app: 'fitwithyou', version: 2, tables }`. Bump the version if the table shape changes.
+- Backup export/import uses `{ app: 'fitwithyou', version: 3, tables }` (import also accepts version 2, which has no `set_reps`). Bump the version if the table shape changes.
 
 **Auth model**: no user accounts. The PIN (an anniversary date) is saved in localStorage (`fitwithyou:pin`) and sent as an `x-app-pin` header on every request. The API compares it with `APP_PIN` in `backend/.env`, which must never be committed; a wrong PIN gives 401 → `PIN_INVALID`.
 
@@ -47,6 +48,6 @@ Only `schedule`, `workout`, `overview`, `library`, `settings` and `pin` are wire
 Data model notes (see `backend/init.sql`):
 - `plan_items` is a recurring weekly plan (`weekday`, `who[]` = profile ids).
 - `sessions` has one row per real date. A session can play another weekday's plan (`plan_weekday`) and carries `extra_items` (exercises added just for that day) as JSONB. `D.workoutItems(date)` merges plan and extras and removes duplicates.
-- `results` has one row per (session, exercise, profile): it records `sets_done` vs `target_sets`/`target_reps` and `weight`. Exercise `kind` is `weight` | `reps` | `time`, which changes how amounts are shown and compared (`metricOf`, `unitOf`).
+- `results` has one row per (session, exercise, profile): it records `sets_done` vs `target_sets`/`target_reps`, `weight`, and `set_reps` (JSONB array of the actual reps per set, `null` entry = set not done; the whole column is null for old rows and cardio). Comparisons (`D.change`) use what was actually done, not the target. Exercise `kind` is `weight` | `reps` | `time`, which changes how amounts are shown and compared (`metricOf`, `unitOf`).
 - `targets` holds each person's current weight/sets/reps per exercise; `exercise_notes` holds a note per person per exercise.
 - Seed (`js/data/seed.js`) creates only the two profiles `p-me` and `p-fan`. `store.reset` keeps profiles and clears everything else.

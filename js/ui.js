@@ -6,6 +6,7 @@ export function esc(s) {
 }
 
 const ICONS = {
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   next: '<path d="M9 6l6 6-6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -67,19 +68,11 @@ export function thumb(ex, cls = '') {
   return ex?.image_url ? `<span class="thumb ${cls}">${img(ex.image_url, 'this.parentNode.remove()')}</span>` : '';
 }
 
-// ตรวจลิงก์รูป: คืนข้อความเตือน หรือ null ถ้าใช้ได้
-export function imageUrlProblem(url) {
-  const u = (url || '').trim();
-  if (!u) return null;
-  if (!/^https?:\/\//i.test(u)) return 'ลิงก์รูปต้องขึ้นต้นด้วย https://';
-  if (/pin\.it\/|pinterest\.[a-z.]+\/pin\/|instagram\.com\/(p|reel)\/|tiktok\.com\/|youtube\.com\/|youtu\.be\//i.test(u)) {
-    return 'ลิงก์นี้เป็นหน้าโพสต์ ไม่ใช่ตัวรูป ให้กดค้างที่รูปแล้วเลือก "คัดลอกที่อยู่รูปภาพ"';
-  }
-  return null;
+// ปุ่มดูตัวอย่างท่า: ค้นชื่อท่าใน TikTok (บนมือถือที่มีแอพจะเปิดแอพให้) และลิงก์คลิปที่เคยบันทึกไว้ ถ้ามี
+export function clipLinks(ex) {
+  const link = (href, label) => `<a class="btn-sm" href="${esc(href)}" target="_blank" rel="noopener">${icon('play', 14)}${label}</a>`;
+  return `${link(`https://www.tiktok.com/search?q=${encodeURIComponent(ex.name)}`, 'ดูใน TikTok')}${ex.video_url ? link(ex.video_url, 'คลิปที่บันทึกไว้') : ''}`;
 }
-
-export const IMAGE_HINT =
-  'ใช้รูปจากเว็บไหนก็ได้ เช่น Pinterest หรือ Google รูปภาพ: กดค้างที่รูป แล้วเลือก "คัดลอกที่อยู่รูปภาพ" มาวาง (ลิงก์โพสต์ IG/TikTok ใช้เป็นรูปไม่ได้)';
 
 let toastTimer;
 export function toast(msg) {
@@ -89,6 +82,16 @@ export function toast(msg) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+// ปุ่มรีเฟรช: ดึงของที่อีกเครื่องเพิ่งแก้มาแสดงทันที (ใช้เฉพาะตอนต่อ API)
+let syncing = false;
+export function refreshBtn() {
+  return API_BASE_URL ? `<button type="button" class="icon-btn refresh ${syncing ? 'is-spin' : ''}" data-act="refresh" aria-label="ดึงข้อมูลล่าสุด">${icon('refresh', 18)}</button>` : '';
+}
+export function setSyncing(on) {
+  syncing = on;
+  document.querySelectorAll('.refresh').forEach((b) => b.classList.toggle('is-spin', on));
 }
 
 // แผ่นเด้งจากด้านล่าง ปิดได้ด้วยปุ่ม X, แตะพื้นหลัง หรือกด Esc (action "closeSheet")
