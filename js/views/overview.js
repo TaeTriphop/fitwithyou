@@ -4,7 +4,7 @@ import { rerender } from '../core.js';
 import { esc, icon, dot, avatar, thumb, refreshBtn } from '../ui.js';
 import * as D from '../domain.js';
 
-const st = { range: 'all' };
+const st = { range: 'all', metric: 'km' }; // metric = ตัวเลขในกราฟของคาร์ดิโอที่มีระยะทาง
 const BADGE = { up: 'ok', try: 'accent', down: 'warn', same: '' };
 const RANGES = [
   ['1m', '1 เดือน'],
@@ -40,7 +40,7 @@ function monthCard() {
   const prs = D.personalRecords().filter((r) => r.date >= monthStart);
   const latest = prs
     .slice(0, 3)
-    .map((r) => `<div class="cmp-row">${dot(r.p)}<span class="grow">${esc(r.p.name)} · ${esc(r.ex.name)}</span><strong>${esc(D.metricText(r.ex, r.value))}</strong></div>`)
+    .map((r) => `<div class="cmp-row">${dot(r.p)}<span class="grow">${esc(r.p.name)} · ${esc(r.ex.name)}</span><strong>${esc(r.text)}</strong></div>`)
     .join('');
   return `<section class="card">
     <h3>เดือน${D.MONTH_FULL[D.parseISO(today).getMonth()]} ไปยิม ${days} วัน</h3>
@@ -59,9 +59,11 @@ function exerciseRows(people) {
         if (!h.length) return '';
         const cur = h[h.length - 1];
         if (cur.date > latest) latest = cur.date;
-        const c = h.length > 1 ? D.change(ex, h[0], cur) : null;
-        const now = D.metricText(ex, D.metricOf(ex, cur));
-        const first = D.metricText(ex, D.metricOf(ex, h[0]));
+        const base = D.baselineOf(h);
+        const c = h.length > 1 ? D.change(ex, base, cur) : null;
+        const text = (e) => (D.isCardio(ex) ? D.resultText(ex, e) : D.metricText(ex, D.metricOf(ex, e)));
+        const now = text(cur);
+        const first = text(base);
         const sub = [c && first !== now ? `เริ่มที่ ${first}` : '', D.isComplete(cur) ? '' : `ครบ ${cur.sets_done}/${cur.target_sets} เซ็ท`].filter(Boolean).join(' · ');
         return `<div class="cmp-row">${dot(p)}<span class="who">${esc(p.name)}</span>
           <span class="stack-0 grow"><strong>${esc(now)}</strong>${sub ? `<span class="muted">${esc(sub)}</span>` : ''}</span>
@@ -95,12 +97,38 @@ function overview() {
   `;
 }
 
+// ตัวเลขที่ใช้วาดกราฟ: คาร์ดิโอที่มีระยะทางเลือกได้ 3 แบบ
+const CARDIO_METRICS = {
+  km: { name: 'ระยะทาง', unit: 'ระยะทาง (กม.)', of: D.distanceOf, suffix: 'กม.' },
+  speed: { name: 'ความเร็ว', unit: 'ความเร็ว (กม./ชม.)', of: D.speedOf, suffix: 'กม./ชม.' },
+  min: { name: 'เวลา', unit: 'เวลา (นาที)', of: (r) => r.target_reps, suffix: 'นาที' },
+};
+function metricFor(ex, hasKm) {
+  if (hasKm) {
+    const m = CARDIO_METRICS[st.metric];
+    const text = (v) => `${D.fmtNum(v)} ${m.suffix}`;
+    // แสดงผลต่างของตัวเลขที่เลือกตรง ๆ ให้ตรงกับกราฟ
+    const change = (base, cur) => {
+      const n = Math.round((m.of(cur) - m.of(base)) * 100) / 100;
+      return n ? { kind: n > 0 ? 'up' : 'down', text: `${n > 0 ? '▲ +' : '▼ −'}${text(Math.abs(n))}` } : { kind: 'same', text: 'เท่าเดิม' };
+    };
+    // เวลามากขึ้นหรือน้อยลงไม่ได้แปลว่าดีหรือแย่ จึงไม่ใส่สี
+    return { ...m, text, change: st.metric === 'min' ? (a, b) => ({ ...change(a, b), kind: 'same' }) : change };
+  }
+  return {
+    unit: D.isCardio(ex) ? 'เวลา (นาที)' : D.isWeighted(ex) ? 'น้ำหนัก (kg)' : `${D.unitOf(ex)}ที่ทำได้รวมทุกเซ็ท`,
+    of: (r) => D.metricOf(ex, r),
+    text: (v) => D.metricText(ex, v),
+    change: (base, cur) => D.change(ex, base, cur),
+  };
+}
+
 // ---------- กราฟเส้น ----------
-function chart(ex, series) {
+function chart(ex, series, m) {
   const dates = [...new Set(series.flatMap((s) => s.h.map((e) => e.date)))].sort();
   if (!dates.length) return '';
   const W = 340, H = 190, L = 40, R = 14, T = 14, B = 28;
-  const vals = series.flatMap((s) => s.h.map((e) => D.metricOf(ex, e)));
+  const vals = series.flatMap((s) => s.h.map(m.of));
   let min = Math.min(...vals);
   let max = Math.max(...vals);
   if (min === max) {
@@ -112,26 +140,25 @@ function chart(ex, series) {
   max += pad;
   const x = (d) => (dates.length === 1 ? (L + W - R) / 2 : L + (dates.indexOf(d) * (W - L - R)) / (dates.length - 1));
   const y = (v) => T + (H - T - B) * (1 - (v - min) / (max - min));
-  const fmt = (v) => D.fmtNum(Math.round(v * 2) / 2);
+  const fmt = (v) => (max - min < 4 ? String(Math.round(v * 10) / 10) : D.fmtNum(Math.round(v * 2) / 2));
   const grid = [min, (min + max) / 2, max]
     .map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" class="axis">${fmt(v)}</text>`)
     .join('');
   const lines = series
     .map(({ p, h }) => {
-      const pts = h.map((e) => `${x(e.date).toFixed(1)},${y(D.metricOf(ex, e)).toFixed(1)}`).join(' ');
+      const pts = h.map((e) => `${x(e.date).toFixed(1)},${y(m.of(e)).toFixed(1)}`).join(' ');
       const dots = h
-        .map((e) => `<circle cx="${x(e.date).toFixed(1)}" cy="${y(D.metricOf(ex, e)).toFixed(1)}" r="5" stroke="${esc(p.color)}" stroke-width="2.5" fill="${D.isComplete(e) ? esc(p.color) : 'var(--surface)'}"/>`)
+        .map((e) => `<circle cx="${x(e.date).toFixed(1)}" cy="${y(m.of(e)).toFixed(1)}" r="5" stroke="${esc(p.color)}" stroke-width="2.5" fill="${D.isComplete(e) ? esc(p.color) : 'var(--surface)'}"/>`)
         .join('');
       return `<polyline points="${pts}" fill="none" stroke="${esc(p.color)}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
     })
     .join('');
   const xl = `<text x="${L}" y="${H - 6}" class="axis">${D.fmtShortDate(dates[0])}</text>${dates.length > 1 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end" class="axis">${D.fmtShortDate(dates[dates.length - 1])}</text>` : ''}`;
-  const unit = D.isCardio(ex) ? 'เวลา (นาที)' : D.isWeighted(ex) ? 'น้ำหนัก (kg)' : `${D.unitOf(ex)}ที่ทำได้รวมทุกเซ็ท`;
+  const { unit } = m;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟ${unit} ${esc(ex.name)}">${grid}${lines}${xl}</svg>
     <div class="row wrap legend">
       ${series.map(({ p }) => `<span class="row tight">${dot(p)}${esc(p.name)}</span>`).join('')}
-      <span class="row tight"><span class="pt full"></span>${D.isCardio(ex) ? 'ครบ' : 'ครบเซ็ท'}</span>
-      <span class="row tight"><span class="pt"></span>ไม่ครบ</span>
+      ${D.isCardio(ex) ? '' : '<span class="row tight"><span class="pt full"></span>ครบเซ็ท</span><span class="row tight"><span class="pt"></span>ไม่ครบ</span>'}
       <span class="muted">${unit}</span>
     </div>`;
 }
@@ -146,16 +173,19 @@ function detail(exId) {
     .map((p) => ({ p, h: D.history(ex.id, p.id).filter((e) => e.date >= since) }))
     .filter((s) => s.h.length);
   // กราฟและสรุปใช้เฉพาะผลที่เทียบกันได้ ส่วนประวัติแสดงทุกครั้ง
-  const graph = series.map(({ p, h }) => ({ p, h: h.filter((e) => D.comparable(ex, e)) })).filter((s) => s.h.length);
+  const hasKm = D.isCardio(ex) && series.some((s) => s.h.some(D.distanceOf));
+  const m = metricFor(ex, hasKm);
+  const usable = (e) => D.comparable(ex, e) && (!hasKm || st.metric === 'min' || D.distanceOf(e));
+  const graph = series.map(({ p, h }) => ({ p, h: h.filter(usable) })).filter((s) => s.h.length);
 
   const summary = graph
     .map(({ p, h }) => {
       const cur = h[h.length - 1];
-      const best = Math.max(...h.map((e) => D.metricOf(ex, e)));
-      const c = h.length > 1 ? D.change(ex, h[0], cur) : null;
+      const best = Math.max(...h.map(m.of));
+      const c = h.length > 1 ? m.change(h[0], cur) : null;
       return `<div class="cmp-row">${dot(p)}<span class="who">${esc(p.name)}</span>
-        <span class="grow">${h.length > 1 ? `${esc(D.metricText(ex, D.metricOf(ex, h[0])))} <span class="muted">→</span> ` : ''}<strong>${esc(D.metricText(ex, D.metricOf(ex, cur)))}</strong>
-        <span class="muted"> · สูงสุด ${esc(D.metricText(ex, best))}</span></span>
+        <span class="grow">${h.length > 1 ? `${esc(m.text(m.of(h[0])))} <span class="muted">→</span> ` : ''}<strong>${esc(m.text(m.of(cur)))}</strong>
+        <span class="muted"> · สูงสุด ${esc(m.text(best))}</span></span>
         ${c ? `<span class="tag ${BADGE[c.kind]}">${esc(c.text)}</span>` : '<span class="tag">เริ่มแล้ว</span>'}</div>`;
     })
     .join('');
@@ -179,7 +209,7 @@ function detail(exId) {
     </header>
     ${seg('range', RANGES, st.range)}
     ${series.length
-      ? `<section class="card">${chart(ex, graph)}<div class="stack-6">${summary}</div></section>${hist}`
+      ? `<section class="card">${hasKm ? seg('metric', Object.entries(CARDIO_METRICS).map(([k, v]) => [k, v.name]), st.metric) : ''}${chart(ex, graph, m)}<div class="stack-6">${summary}</div></section>${hist}`
       : '<div class="empty"><p>ยังไม่มีผลของท่านี้ในช่วงนี้</p></div>'}
   `;
 }
@@ -189,6 +219,10 @@ export function render(p) {
 }
 
 export const actions = {
+  metric(d) {
+    st.metric = d.k;
+    rerender();
+  },
   range(d) {
     st.range = d.k;
     rerender();

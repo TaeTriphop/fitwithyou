@@ -33,14 +33,20 @@ function resolve() {
   return { view: scheduleView, tab: 'schedule', params: { day: null }, hash: '#/schedule' };
 }
 
+const fieldKey = (el) => JSON.stringify({ ...el.dataset });
+
 function render() {
   if (!current) return;
   // จำตำแหน่งเลื่อนในแผ่นเด้งไว้ ไม่ให้เด้งกลับขึ้นบนทุกครั้งที่กดบันทึก
   const prevBody = viewEl.querySelector('.sheet-body');
   const prevKey = viewEl.querySelector('.sheet')?.getAttribute('aria-label');
   const scroll = prevBody ? prevBody.scrollTop : 0;
+  const active = document.activeElement;
+  const typing = active?.matches?.('#view input[data-change]') ? fieldKey(active) : null;
   viewEl.innerHTML = current.view.render(current.params);
   const nextBody = viewEl.querySelector('.sheet-body');
+  // แตะช่องตัวเลขถัดไปแล้วหน้าวาดใหม่: ให้เคอร์เซอร์อยู่ช่องเดิมต่อ
+  if (typing) [...viewEl.querySelectorAll('input[data-change]')].find((el) => fieldKey(el) === typing)?.focus({ preventScroll: true });
   if (nextBody && prevBody && viewEl.querySelector('.sheet')?.getAttribute('aria-label') === prevKey) nextBody.scrollTop = scroll;
 
   tabbar.hidden = !current.tab;
@@ -76,13 +82,28 @@ function run(fn, ...args) {
     });
 }
 
+// พิมพ์ค้างแล้วแตะปุ่มอื่น: 'change' มาก่อน 'click' ถ้าบันทึกและวาดหน้าใหม่ทันที ปุ่มจะหายไปก่อนได้ click
+// จึงพักไว้ก่อน แล้วบันทึกตอน click (หรือครบ 300 ms ถ้าไม่มี click ตามมา)
+let heldChange = null;
+let heldTimer;
+function flushChange() {
+  clearTimeout(heldTimer);
+  const fn = heldChange;
+  heldChange = null;
+  fn?.();
+  return !!fn;
+}
+
 document.addEventListener('click', (e) => {
+  const flushed = flushChange();
   const el = e.target.closest('[data-act]');
   if (!el || !current || el.disabled) return;
   const fn = current.view.actions?.[el.dataset.act] || globalActions[el.dataset.act];
   if (!fn) return;
   e.preventDefault();
-  run(fn, el.dataset, el, e);
+  // ให้ค่าที่เพิ่งพิมพ์ลงก่อน แล้วค่อยทำตามปุ่ม
+  if (flushed) setTimeout(() => run(fn, el.dataset, el, e));
+  else run(fn, el.dataset, el, e);
 });
 
 document.addEventListener('input', (e) => {
@@ -94,7 +115,11 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const el = e.target.closest('[data-change]');
   const fn = el && current?.view.changes?.[el.dataset.change];
-  if (fn) run(fn, el.value, el.dataset, el);
+  if (!fn) return;
+  flushChange();
+  const { value } = el;
+  heldChange = () => run(fn, value, el.dataset, el);
+  heldTimer = setTimeout(flushChange, 300);
 });
 
 document.addEventListener('keydown', (e) => {

@@ -2,11 +2,13 @@
 // กดเร็ว: ปุ่ม "ครบ" บนการ์ด = บันทึกครบทุกเซ็ทด้วยน้ำหนักล่าสุดใน 1 แตะ ; แตะหัวการ์ด = เปิดแผ่นบันทึกละเอียด
 import { store, uid } from '../data/store.js';
 import { rerender, go } from '../core.js';
-import { esc, icon, dot, avatar, thumb, sheet, toast, buzz, clipLinks, refreshBtn } from '../ui.js';
+import { esc, icon, dot, avatar, thumb, sheet, toast, buzz, clipLinks, refreshBtn, numInput, readNum, minuteChips } from '../ui.js';
 import * as D from '../domain.js';
 
 // open = ท่าที่เปิดบันทึกอยู่ ; panel = 'add' | 'plan' | null
-const st = { date: null, override: null, open: null, panel: null, pickQ: '', pickCat: 'ทั้งหมด' };
+const st = { date: null, override: null, open: null, panel: null, pickQ: '', pickCat: 'ทั้งหมด', km: {} };
+// km = ระยะทางที่พิมพ์ไว้ก่อนกด "เสร็จแล้ว" (ท่า|คน → กม.)
+const kmKey = (exId, pid) => `${exId}|${pid}`;
 
 export function enter(p) {
   st.date = p.date;
@@ -15,6 +17,7 @@ export function enter(p) {
   st.panel = null;
   st.pickQ = '';
   st.pickCat = 'ทั้งหมด';
+  st.km = {};
 }
 
 const items = () => D.workoutItems(st.date, st.override);
@@ -59,6 +62,8 @@ async function saveComplete(exId, pid) {
     target_reps: t.reps,
     set_reps: cardio ? null : Array(t.sets).fill(t.reps),
   };
+  const km = st.km[kmKey(exId, pid)];
+  if (cardio && km) row.distance = km;
   if (r) return store.update('results', r.id, row);
   return store.insert('results', { id: resultId(s.id, exId, pid), session_id: s.id, exercise_id: exId, profile_id: pid, ...row });
 }
@@ -200,6 +205,8 @@ function personBlock(ex, p, session) {
 
   // คาร์ดิโอ: ใส่แค่นาที แล้วกดเสร็จ
   const cardio = D.isCardio(ex);
+  const km = r ? D.distanceOf(r) : st.km[kmKey(ex.id, p.id)] || 0;
+  const run = { target_reps: t.reps, distance: km };
   const minutes = cardio
     ? `<div class="field"><span class="label">กี่นาที (ใช้ค่าล่าสุดให้แล้ว)</span>
       <div class="wt">
@@ -208,11 +215,15 @@ function personBlock(ex, p, session) {
           value="${t.reps}" aria-label="เวลาของ${esc(p.name)} (นาที)" onfocus="this.select()" onkeydown="if(event.key==='Enter')this.blur()"><span>นาที</span></label>
         <button type="button" data-act="min" ${a} data-d="5" aria-label="เพิ่มเวลา ${esc(p.name)} 5 นาที">+5</button>
       </div>
+      ${minuteChips(D.CARDIO_MINUTES, t.reps, 'setMin', a)}
+      <label class="km-row"><span class="label">ระยะทาง (ไม่ใส่ก็ได้)</span>
+        <span class="wt-val">${numInput({ value: km ? D.fmtNum(km) : '', change: `data-change="km" ${a}`, label: `ระยะทางของ${p.name} (กม.)`, decimal: true })}<span>กม.</span></span></label>
+      ${km ? `<span class="muted">เร็วเฉลี่ย ${D.speedOf(run)} กม./ชม. · กม.ละ ${D.paceText(run)} นาที</span>` : ''}
       <div class="sets-pick"><button type="button" class="full ${r ? 'on ok' : ''}" data-act="cardioDone" ${a} aria-pressed="${!!r}">${icon('check', 18)}เสร็จแล้ว</button></div>
     </div>`
     : '';
 
-  // ท่าทั่วไป: แถวละเซ็ท แตะตรงกลาง = ครบตามเป้า ; − / + = ใส่จำนวนที่ทำได้จริง
+  // ท่าทั่วไป: แถวละเซ็ท แตะตรงกลาง = ครบตามเป้า แล้วแตะตัวเลขเพื่อพิมพ์ที่ทำได้จริง ; − / + = ปรับทีละนิด ; ล้าง = ยกเลิกเซ็ทนั้น
   const goal = r ? { sets: r.target_sets, reps: r.target_reps } : t;
   const unit = D.unitOf(ex);
   const step = D.amountStep(ex);
@@ -220,10 +231,11 @@ function personBlock(ex, p, session) {
     .map((n, i) => {
       const ok = n != null && n >= goal.reps;
       const who = `เซ็ท ${i + 1} ของ${esc(p.name)}`;
-      const text = n == null ? `ครบ ${goal.reps}` : ok ? `${icon('check', 18)}${n}` : `${n}/${goal.reps}`;
-      return `<div class="set-row"><span class="set-no">เซ็ท ${i + 1}</span>
+      return `<div class="set-row">${n == null ? `<span class="set-no">เซ็ท ${i + 1}</span>` : `<button type="button" class="set-no" data-act="setClear" ${a} data-i="${i}" aria-label="ล้าง${who}">เซ็ท ${i + 1}<span>ล้าง</span></button>`}
         <button type="button" data-act="setAdj" ${a} data-i="${i}" data-d="${-step}" aria-label="ลด${unit} ${who}">−</button>
-        <button type="button" class="set-val ${n == null ? '' : ok ? 'on ok' : 'on warn'}" data-act="setTap" ${a} data-i="${i}" aria-pressed="${n != null}" aria-label="${who} ${n == null ? `ยังไม่บันทึก แตะเมื่อครบ ${goal.reps} ${unit}` : `ทำได้ ${n} ${unit}`}">${text}</button>
+        ${n == null
+          ? `<button type="button" class="set-val" data-act="setTap" ${a} data-i="${i}" aria-label="${who} ยังไม่บันทึก แตะเมื่อครบ ${goal.reps} ${unit}">ครบ ${goal.reps}</button>`
+          : `<label class="set-val on ${ok ? 'ok' : 'warn'}">${numInput({ value: n, change: `data-change="setNum" ${a} data-i="${i}"`, label: `${unit}ที่ทำได้ เซ็ท ${i + 1} ของ${p.name}` })}<span>/ ${goal.reps}</span></label>`}
         <button type="button" data-act="setAdj" ${a} data-i="${i}" data-d="${step}" aria-label="เพิ่ม${unit} ${who}">+</button></div>`;
     })
     .join('');
@@ -241,7 +253,7 @@ function personBlock(ex, p, session) {
     <div class="row">${avatar(p, 'sm')}<div class="stack-0 grow"><strong>${esc(p.name)}</strong>
       <span class="muted">${prev ? `ครั้งก่อน ${D.fmtShortDate(prev.date)}: ${esc(D.resultText(ex, prev))}` : 'ครั้งแรกของท่านี้'}</span></div></div>
     ${weight}
-    ${cardio ? minutes : `<div class="field"><span class="label">เป้า ${goal.sets} เซ็ท × ${goal.reps} ${unit} · ครบแล้วแตะตรงกลาง ไม่ครบกด − ใส่ที่ทำได้จริง</span><div class="set-rows">${setRows}</div></div>`}
+    ${cardio ? minutes : `<div class="field"><span class="label">เป้า ${goal.sets} เซ็ท × ${goal.reps} ${unit} · แตะเมื่อครบ ถ้าไม่ครบแตะตัวเลขแล้วพิมพ์ที่ทำได้จริง</span><div class="set-rows">${setRows}</div></div>`}
     ${after ? `<div class="row wrap">${after}</div>` : ''}
     <details class="note">
       <summary>${icon('edit', 14)}<span class="ellipsis">${note ? esc(note) : 'เพิ่มโน้ต เช่น เบาะระดับ 4'}</span></summary>
@@ -340,8 +352,8 @@ export const changes = {
   },
   // พิมพ์น้ำหนักเอง (บันทึกตอนออกจากช่อง จึงไม่วาดหน้าใหม่ระหว่างพิมพ์)
   async weight(value, d) {
-    const n = parseFloat(String(value).replace(',', '.'));
-    if (Number.isNaN(n) || n < 0 || n > 1000) {
+    const n = readNum(value, { decimal: true });
+    if (n == null) {
       toast('ใส่เป็นตัวเลข เช่น 32.5');
       return rerender();
     }
@@ -349,12 +361,38 @@ export const changes = {
   },
   // พิมพ์นาทีเอง (คาร์ดิโอ)
   async minutes(value, d) {
-    const n = Math.round(parseFloat(String(value).replace(',', '.')));
-    if (Number.isNaN(n) || n < 1 || n > 1000) {
+    const n = readNum(value, { min: 1 });
+    if (n == null) {
       toast('ใส่เป็นจำนวนนาที เช่น 30');
       return rerender();
     }
     await setMinutes(d.pid, n);
+  },
+  // ระยะทาง: ยังไม่กดเสร็จ = จำไว้ก่อน ; กดเสร็จแล้ว = แก้ผลวันนี้ ; ลบจนว่าง = ไม่ระบุ
+  async km(value, d) {
+    const empty = !String(value).trim();
+    const n = empty ? 0 : readNum(value, { min: 0, max: 500, decimal: true });
+    if (n == null) {
+      toast('ใส่เป็นตัวเลข เช่น 5.2');
+      return rerender();
+    }
+    const exId = st.open;
+    st.km[kmKey(exId, d.pid)] = n;
+    const s = D.sessionOf(st.date);
+    const r = s && D.resultOf(s.id, exId, d.pid);
+    // ส่งนาทีไปด้วย: ถ้าฐานข้อมูลยังไม่มีคอลัมน์ distance คำขอจะไม่ว่างเปล่าจน API ตอบ error
+    if (r) await store.update('results', r.id, { distance: n || null, target_reps: r.target_reps });
+    else rerender();
+  },
+  // พิมพ์จำนวนที่ทำได้จริงของเซ็ทเดียว (ลบจนว่าง = ล้างเซ็ทนั้น)
+  async setNum(value, d) {
+    const empty = !String(value).trim();
+    const n = empty ? null : readNum(value);
+    if (n == null && !empty) {
+      toast('ใส่เป็นตัวเลข เช่น 8');
+      return rerender();
+    }
+    await saveSet(st.open, d.pid, +d.i, () => n);
   },
 };
 
@@ -388,14 +426,22 @@ export const actions = {
   async cardioDone(d) {
     const s = D.sessionOf(st.date);
     const r = s && D.resultOf(s.id, st.open, d.pid);
-    if (r) await store.remove('results', r.id);
-    else await saveComplete(st.open, d.pid);
+    if (r) {
+      st.km[kmKey(st.open, d.pid)] = D.distanceOf(r); // เผื่อกดยกเลิกพลาด ระยะทางยังอยู่
+      await store.remove('results', r.id);
+    } else await saveComplete(st.open, d.pid);
     buzz();
   },
-  // แตะเซ็ท: ยังไม่บันทึก → ครบตามเป้า ; บันทึกแล้ว → ล้างเซ็ทนั้น
+  // แตะเซ็ทที่ยังไม่บันทึก = ครบตามเป้า
   async setTap(d) {
     buzz();
-    await saveSet(st.open, d.pid, +d.i, (n, goal) => (n == null ? goal : null));
+    await saveSet(st.open, d.pid, +d.i, (n, goal) => n ?? goal);
+  },
+  async setClear(d) {
+    await saveSet(st.open, d.pid, +d.i, () => null);
+  },
+  async setMin(d) {
+    await setMinutes(d.pid, +d.v);
   },
   // − / + : เริ่มนับจากเป้า
   async setAdj(d) {
@@ -480,18 +526,21 @@ async function setMinutes(pid, value) {
   const reps = Math.max(1, value);
   const exId = st.open;
   const t = await D.ensureTarget(pid, exId);
-  await store.update('targets', t.id, { reps, sets: 1 });
   const s = D.sessionOf(st.date);
   const r = s && D.resultOf(s.id, exId, pid);
-  if (r) await store.update('results', r.id, { target_reps: reps, sets_done: 1, target_sets: 1, weight: 0, set_reps: null });
+  // แก้หน้าจอทั้งสองอย่างพร้อมกัน ไม่รอเน็ตคั่นกลาง ไม่อย่างนั้นหน้าจะวาดใหม่ตอนกำลังพิมพ์ช่องถัดไป
+  const saved = store.update('targets', t.id, { reps, sets: 1 });
+  if (r) store.update('results', r.id, { target_reps: reps, sets_done: 1, target_sets: 1, weight: 0, set_reps: null });
+  await saved;
 }
 
 async function setWeight(pid, value, nextOnly = false) {
   const weight = Math.max(0, Math.round(value * 100) / 100);
-  const t = await D.ensureTarget(pid, st.open);
-  await store.update('targets', t.id, { weight });
-  if (nextOnly) return;
+  const exId = st.open; // จำไว้ก่อน เผื่อปิดแผ่นระหว่างรอ
+  const t = await D.ensureTarget(pid, exId);
   const s = D.sessionOf(st.date);
-  const r = s && D.resultOf(s.id, st.open, pid);
-  if (r) await store.update('results', r.id, { weight });
+  const r = !nextOnly && s && D.resultOf(s.id, exId, pid);
+  const saved = store.update('targets', t.id, { weight });
+  if (r) store.update('results', r.id, { weight });
+  await saved;
 }

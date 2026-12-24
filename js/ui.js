@@ -110,11 +110,29 @@ export function sheet({ title, sub = '', body, footer = '' }) {
   </div>`;
 }
 
+// ช่องพิมพ์ตัวเลข: แตะแล้วเลือกทั้งหมดให้ พิมพ์ทับได้เลย บันทึกตอนกดเสร็จหรือแตะที่อื่น
+export function numInput({ value, change, label, decimal = false, cls = '' }) {
+  return `<input type="text" class="${cls}" inputmode="${decimal ? 'decimal' : 'numeric'}" enterkeyhint="done" autocomplete="off" ${change}
+    value="${esc(value)}" aria-label="${esc(label)}" onfocus="this.select()" onkeydown="if(event.key==='Enter')this.blur()">`;
+}
+// อ่านตัวเลขที่พิมพ์ คืน null ถ้าใช้ไม่ได้
+export function readNum(value, { min = 0, max = 1000, decimal = false } = {}) {
+  const s = String(value).trim().replace(',', '.');
+  if (!/^\d+(\.\d*)?$|^\.\d+$/.test(s)) return null;
+  const n = decimal ? Math.round(+s * 100) / 100 : Math.round(+s);
+  return n < min || n > max ? null : n;
+}
+// ปุ่มลัด 15 / 30 / 45 / 60 นาที
+export function minuteChips(options, value, act, attrs) {
+  return `<div class="min-chips">${options.map((m) => `<button type="button" class="chip-sug ${m === value ? 'ok' : ''}" data-act="${act}" ${attrs} data-v="${m}" aria-pressed="${m === value}">${m} นาที</button>`).join('')}</div>`;
+}
+
 // ปุ่ม − ค่า + ; dec/inc คือ attribute ของปุ่ม (เช่น data-act="..." data-d="-1")
-export function stepper({ value, dec, inc, label, cls = '' }) {
+// change = attribute ของช่องพิมพ์ (เช่น data-change="...") ถ้าใส่มา แตะตัวเลขแล้วพิมพ์เองได้
+export function stepper({ value, dec, inc, label, cls = '', change = '', decimal = false }) {
   return `<div class="stepper ${cls}">
     <button type="button" ${dec} aria-label="ลด${esc(label)}">−</button>
-    <span class="stepper-val">${esc(value)}</span>
+    ${change ? numInput({ value, change, label, decimal, cls: 'stepper-val' }) : `<span class="stepper-val">${esc(value)}</span>`}
     <button type="button" ${inc} aria-label="เพิ่ม${esc(label)}">+</button>
   </div>`;
 }

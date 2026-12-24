@@ -212,11 +212,11 @@ export const store = {
   },
 
   exportAll() {
-    return { app: 'fitwithyou', version: 3, exported_at: new Date().toISOString(), tables: structuredClone(cache) };
+    return { app: 'fitwithyou', version: 4, exported_at: new Date().toISOString(), tables: structuredClone(cache) };
   },
 
   async importAll(data) {
-    if (!data || data.app !== 'fitwithyou' || ![2, 3].includes(data.version) || typeof data.tables !== 'object') {
+    if (!data || data.app !== 'fitwithyou' || ![2, 3, 4].includes(data.version) || typeof data.tables !== 'object') {
       throw new Error('ไฟล์นี้ไม่ใช่ไฟล์สำรองของ FitWithYou เวอร์ชันนี้');
     }
     const tables = Object.fromEntries(TABLES.map((t) => [t, Array.isArray(data.tables[t]) ? data.tables[t] : []]));
