@@ -31,6 +31,8 @@ If `API_BASE_URL` in `js/config.js` is empty, the app uses `localStorage` and sk
 
 Only `schedule`, `workout`, `overview`, `library`, `settings` and `pin` are wired up. `login.js`, `plan.js`, `progress.js`, `week.js` and `shared.js` are leftovers from earlier versions. They are not imported, and some import names that `ui.js` no longer exports (e.g. `scheduleTabs`), so don't build on them.
 
+**Rest timer (`js/rest.js`)**: per-person countdown started by `saveSet` in `workout.js` when a set is newly logged today and sets remain. It draws into `#rest`, outside `#view`, so re-renders don't touch it. State is an end timestamp in localStorage (device only, never synced); buttons go through `globalActions` in `app.js`.
+
 **Data layer (`js/data/store.js`)**: the only way views and `domain.js` touch data.
 - Loads **every table into an in-memory cache** at init (`store.all(table)` is synchronous). `TABLES` order matters: referenced tables come first (used for inserts in `replaceAll`, reversed for deletes).
 - Writes are optimistic: update the cache, emit (re-render), then persist. On failure, `guard()` reports the error and reloads everything from the backend. Pass `{ silent: true }` for text inputs so the re-render doesn't steal focus.
