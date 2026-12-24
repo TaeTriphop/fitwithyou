@@ -56,7 +56,8 @@ export const isCardio = (ex) => {
 export const isWeighted = (ex) => ex.kind === 'weight' && !isCardio(ex);
 const kindUnit = (ex) => (ex.kind === 'time' ? ex.unit || 'วิ' : 'ครั้ง');
 export const unitOf = (ex) => (isCardio(ex) ? 'นาที' : kindUnit(ex));
-export const amountStep = (ex) => (unitOf(ex) === 'วิ' ? 5 : 1);
+export const amountStep = (ex) => (isCardio(ex) || unitOf(ex) === 'วิ' ? 5 : 1);
+export const CARDIO_MINUTES = [15, 30, 45, 60]; // ปุ่มลัดนาทีของคาร์ดิโอ
 // ขยับน้ำหนักทีละเท่าไร เดาจากอุปกรณ์/ชื่อท่า: ดัมเบล 1 kg, เครื่อง/เคเบิล 5 kg, ที่เหลือ (บาร์, แผ่นน้ำหนัก) 2.5 kg
 export function weightStep(ex) {
   const s = `${ex?.equipment || ''} ${ex?.name || ''}`.toLowerCase();
