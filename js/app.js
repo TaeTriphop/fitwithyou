@@ -1,8 +1,9 @@
 import { store, pinStore } from './data/store.js';
 import { buildSeed } from './data/seed.js';
-import { setRenderer } from './core.js';
+import { setRenderer, rerender } from './core.js';
 import { esc, toast, setSyncing } from './ui.js';
 import { todayISO } from './domain.js';
+import { addRest, stopRest, setRestSeconds, resumeRest } from './rest.js';
 import * as scheduleView from './views/schedule.js';
 import * as workoutView from './views/workout.js';
 import * as overviewView from './views/overview.js';
@@ -139,6 +140,13 @@ setInterval(autoSync, SYNC_MS);
 
 // ปุ่มรีเฟรชเล็ก ๆ ที่หัวหน้าจอ (refreshBtn ใน ui.js) ใช้ได้ทุกหน้า
 const globalActions = {
+  // แถบเวลาพักระหว่างเซ็ท (rest.js)
+  restAdd: (d) => addRest(d.pid, 30),
+  restSkip: (d) => stopRest(d.pid),
+  restSet(d) {
+    setRestSeconds(+d.v);
+    rerender();
+  },
   async refresh() {
     setSyncing(true);
     try {
@@ -185,6 +193,7 @@ function start() {
   ready = true;
   current = null;
   route();
+  resumeRest();
 }
 
 async function boot() {

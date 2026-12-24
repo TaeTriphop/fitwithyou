@@ -3,6 +3,7 @@
 import { store, uid } from '../data/store.js';
 import { rerender, go } from '../core.js';
 import { esc, icon, dot, avatar, thumb, sheet, toast, buzz, clipLinks, refreshBtn, numInput, readNum, minuteChips } from '../ui.js';
+import { REST_OPTIONS, restSeconds, startRest, stopRest, clearRest, unlockSound } from '../rest.js';
 import * as D from '../domain.js';
 
 // open = ท่าที่เปิดบันทึกอยู่ ; panel = 'add' | 'plan' | null
@@ -50,6 +51,7 @@ async function ensureSession() {
 
 // บันทึกว่าครบทุกเซ็ทตามเป้า (คาร์ดิโอ = ทำครบตามนาที) น้ำหนักใช้ค่าล่าสุดของคนนั้น (targets.weight)
 async function saveComplete(exId, pid) {
+  stopRest(pid);
   await D.ensureTarget(pid, exId);
   const s = await ensureSession();
   const t = D.targetOrDefault(pid, exId);
@@ -71,13 +73,18 @@ async function saveComplete(exId, pid) {
 // แก้จำนวนครั้งของเซ็ทเดียว: change(ค่าเดิมหรือ null, เป้า) คืนค่าใหม่ ; ว่างทุกเซ็ท = ยกเลิกผล
 // อ่านค่าปัจจุบันหลัง await เสมอ เพื่อให้กดรัว ๆ แล้วไม่ทับกัน
 async function saveSet(exId, pid, i, change) {
+  unlockSound();
   await D.ensureTarget(pid, exId);
   const s = await ensureSession();
   const t = D.targetOrDefault(pid, exId);
   const r = D.resultOf(s.id, exId, pid);
   const goal = r ? { sets: r.target_sets, reps: r.target_reps } : t;
   const reps = r ? [...D.setReps(r)] : Array(goal.sets).fill(null);
-  reps[i] = change(reps[i] ?? null, goal.reps);
+  const before = reps[i] ?? null;
+  reps[i] = change(before, goal.reps);
+  // เพิ่งเล่นจบเซ็ท = เริ่มจับเวลาพัก (เซ็ทสุดท้ายหรือล้างเซ็ท = หยุด ; แก้ตัวเลขเดิม = นับต่อ ; บันทึกย้อนหลัง = ไม่จับ)
+  if (reps[i] == null || reps.every((n) => n != null)) stopRest(pid);
+  else if (before == null && st.date === D.todayISO()) startRest(pid);
   if (reps.every((n) => n == null)) return r && store.remove('results', r.id);
   const row = { set_reps: reps, sets_done: reps.filter((n) => n != null && n >= goal.reps).length };
   if (r) return store.update('results', r.id, row);
@@ -170,6 +177,13 @@ export function render() {
 }
 
 // ---------- แผ่นบันทึกของท่า ----------
+// เลือกเวลาพักระหว่างเซ็ท (จำไว้ในเครื่องนี้)
+function restPicker() {
+  const cur = restSeconds();
+  const chips = REST_OPTIONS.map((s) => `<button type="button" class="chip-sug ${s === cur ? 'ok' : ''}" data-act="restSet" data-v="${s}" aria-pressed="${s === cur}">${s ? `${s} วิ` : 'ปิด'}</button>`).join('');
+  return `<div class="field"><span class="label">จับเวลาพักหลังจบแต่ละเซ็ท (เฉพาะเครื่องนี้)</span><div class="min-chips">${chips}</div></div>`;
+}
+
 function personBlock(ex, p, session) {
   const t = D.targetOrDefault(p.id, ex.id);
   const r = session && D.resultOf(session.id, ex.id, p.id);
@@ -288,6 +302,7 @@ function logSheet(list, people, session) {
       ${ex.image_url ? `<div class="hero">${thumb(ex, 'lg')}</div>` : ''}
       <div class="row wrap">${clipLinks(ex)}</div>
       ${who.map((p) => personBlock(ex, p, session)).join('')}
+      ${D.isCardio(ex) ? '' : restPicker()}
       ${it.extra ? `<button type="button" class="btn-danger" data-act="removeExtra">${icon('trash', 18)}เอาท่านี้ออกจากวันนี้</button>` : ''}`,
     footer: left + right,
   });
@@ -512,6 +527,7 @@ export const actions = {
     await store.update('sessions', s.id, { extra_items: (s.extra_items || []).filter((x) => x.id !== it.id) });
   },
   async finish() {
+    clearRest();
     const s = D.sessionOf(st.date);
     const has = s && D.resultsOfSession(s.id).length > 0;
     st.open = null;
